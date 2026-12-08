@@ -124,7 +124,7 @@ MAIL_PORT=587
 MAIL_SECURE=false
 MAIL_USER=<optional development value>
 MAIL_PASSWORD=<optional development value>
-MAIL_FROM=塾応募管理 Dev <noreply@example.com>
+MAIL_FROM=友達先生日本語会話教室応募管理 Dev <noreply@example.com>
 PUBLIC_SITE_URL=https://dev-public.example.com
 TIMEREX_WEBHOOK_SECRET=<optional development value>
 ```
