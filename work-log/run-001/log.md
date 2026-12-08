@@ -37,3 +37,16 @@
 - 確認：npx jest 116 件成功、build:admin・build:public 成功、grep 0件（apps/admin/src、apps/public/app）、既存テスト変更なし、SPEC-005 の3か所は「塾」のまま
 - 差し戻し・質問：なし（AGENTS.md・screen-design.md は題名のみで直す例がなかったことを08の推測した点に記載）
 - 困ったこと：SPEC-004 が AGENTS.md と screen-design.md を対象に挙げているが、該当の「塾」は題名だけで、画面・メールの例がなかった。「題名は変えない」と食い違うので、題名のままにした。
+
+## [reviewer] レビュー（手順9の1回目）
+- モデル：sonnet（指定どおり）
+- 読んだもの：05-spec.md、06-design.md、07-test-list.md、08-implementation-report.md、git diff origin/develop...HEAD、grep（apps/admin/src・apps/public/app・SPEC-005 の3か所・docs の「塾」）
+- 出したもの：09-review.md（必須の指摘なし、提案2件、未テスト分岐2件（どちらも07で対象外と決定済み））
+- 確認：check-tests-unchanged.py が origin/develop と 2562140 の両方で成功。設定ファイルの差分なし。
+- 差し戻し・質問：なし
+- 困ったこと：なし
+
+## [マネージャー] レビューの確認
+- 09-review.md：必須の指摘なし（差し戻し 0 回）。提案 R-01・R-02 は変更なしで了承（R-01 は完了報告に書く、R-02 は業務の説明で範囲外）。T-01・T-02（画面の見出し）は、フロントのテスト環境がなく新設は作りすぎのため、grep とビルドで確認済み（07 で決定済み）。
+- 省いた：手順9-2（小さな run）。opus は使っていない（0 回）。
+- 次にやること：PR（→ develop）を作り、CI を runner で確かめる。通ったら develop にマージし、完了の報告。
