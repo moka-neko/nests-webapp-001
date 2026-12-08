@@ -1136,7 +1136,7 @@ stateDiagram-v2
 | `MAIL_PORT` | SMTP ポート | `587` |
 | `MAIL_USER` | 送信元アカウント | `noreply@example.com` |
 | `MAIL_PASSWORD` | SMTP パスワード / アプリパスワード | `***` |
-| `MAIL_FROM` | From ヘッダー | `塾応募管理 <noreply@example.com>` |
+| `MAIL_FROM` | From ヘッダー | `友達先生日本語会話教室応募管理 <noreply@example.com>` |
 | `PUBLIC_SITE_URL` | 公開サイトのオリジン（確認メールの LINE 登録リンク） | `https://www.example.com` |
 
 ### 8.4 開発環境

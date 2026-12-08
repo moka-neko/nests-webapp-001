@@ -43,7 +43,8 @@ export class MailService {
     }
 
     const from =
-      process.env.MAIL_FROM ?? `塾応募管理 <${process.env.MAIL_USER}>`;
+      process.env.MAIL_FROM ??
+      `友達先生日本語会話教室応募管理 <${process.env.MAIL_USER}>`;
 
     await this.getTransporter().sendMail({ from, to, subject, text });
   }

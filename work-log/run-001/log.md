@@ -28,3 +28,12 @@
 - 確認：npm ci と npx prisma generate のあと、npx jest で追加の 3 件中 2 件が失敗、1 件（MAIL_FROM 設定時）は最初から通る（退行を防ぐ確認）。ほかのテストはすべて通る。npm run build:admin、build:public が現状で成功することも確認した（実装後の確認方法に使うため）。
 - 差し戻し・質問：なし
 - 困ったこと：（1）開発リポジトリに docs/framework/ がなく、テストの道具の資料を読めなかった（既存のテストの書き方に合わせた）。（2）npm ci のあと Prisma クライアントが未生成で、DB を使う11本のテストが失敗した。`npx prisma generate` が要る。runner への指示に入れるとよい。（3）05-spec.md の SPEC-003 の差出人は `<…>` と省略されていて、期待値の形は指示の文から取った。
+
+## [implementer] 実装（作業A：承認された設計に沿った実装）
+- 開始の指示：マネージャーから。SPEC-001〜004 の文字列置き換え、SPEC-005 は変えない。テストは書き換えない。07 の確認方法と npx jest を実行。
+- モデル：sonnet、effort high（定義の既定どおり）
+- 読んだもの：05-spec.md、06-design.md、07-test-list.md、src/mail/mail.service.from.spec.ts、implementer 定義、08 のひな形、work-log README
+- 出したもの：変更7ファイル（08-implementation-report.md に一覧）、08-implementation-report.md、コミット
+- 確認：npx jest 116 件成功、build:admin・build:public 成功、grep 0件（apps/admin/src、apps/public/app）、既存テスト変更なし、SPEC-005 の3か所は「塾」のまま
+- 差し戻し・質問：なし（AGENTS.md・screen-design.md は題名のみで直す例がなかったことを08の推測した点に記載）
+- 困ったこと：SPEC-004 が AGENTS.md と screen-design.md を対象に挙げているが、該当の「塾」は題名だけで、画面・メールの例がなかった。「題名は変えない」と食い違うので、題名のままにした。
