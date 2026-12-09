@@ -1271,5 +1271,76 @@ describe('TeachersService', () => {
         );
       });
     });
+
+    describe('ちょうど今の確定面接日時（差が0ミリ秒）は過去としない', () => {
+      it('面接URLを手入力する場合、エラーにならず、日時とURLのメールを送る', async () => {
+        arrange(at(0));
+
+        await expect(
+          service.updateMeetingUrl('teacher-uuid-1', { meetingUrl }),
+        ).resolves.toMatchObject({ meetingUrl });
+
+        expect(
+          mailServiceMock.sendTeacherInterviewInvitation,
+        ).toHaveBeenCalledWith(
+          'yamada@example.com',
+          '山田 太郎',
+          at(0),
+          meetingUrl,
+        );
+      });
+
+      it('面接URLを発行する場合、エラーにならず、日時とURLのメールを送る', async () => {
+        arrange(at(0));
+
+        await expect(
+          service.issueMeeting('teacher-uuid-1', { meetingUrl }),
+        ).resolves.toMatchObject({ meetingUrl });
+
+        expect(
+          mailServiceMock.sendTeacherInterviewInvitation,
+        ).toHaveBeenCalledWith(
+          'yamada@example.com',
+          '山田 太郎',
+          at(0),
+          meetingUrl,
+        );
+      });
+    });
+
+    describe('通知しない登録（POST …/meeting の notify=false）は過去でもエラーにしない', () => {
+      const dtos = [
+        ['URLを手入力する', { meetingUrl, notify: false }],
+        ['Google Meet で発行する', { notify: false }],
+      ] as const;
+
+      it.each(dtos)(
+        '%s場合、確定面接日時が今より過去でも、エラーにならず面接URLを保存する',
+        async (_label, dto) => {
+          arrange(at(-DAY));
+
+          await expect(
+            service.issueMeeting('teacher-uuid-1', dto),
+          ).resolves.toMatchObject({ meetingUrl });
+
+          expect(prismaMock.teacherApplication.update).toHaveBeenCalledWith(
+            expect.objectContaining({
+              data: expect.objectContaining({ meetingUrl }) as object,
+            }),
+          );
+        },
+      );
+
+      it.each(dtos)(
+        '%s場合、確定面接日時が今より過去でも、通知を1つも送らない',
+        async (_label, dto) => {
+          arrange(at(-DAY));
+
+          await service.issueMeeting('teacher-uuid-1', dto);
+
+          expect(calledNotifications()).toEqual([]);
+        },
+      );
+    });
   });
 });
