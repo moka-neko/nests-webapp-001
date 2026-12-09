@@ -121,3 +121,10 @@
 - 結果：`npx jest` 184件のうち新しい 37件で 19件失敗・18件成功、既存 147件は全部通る。失敗は全部「実装がまだ仕様どおりでない」理由。型の新しい誤りは、関数の引数が増える3か所（TS2554）だけ。`check-tests-unchanged.py … origin/develop` と `… 46e0e61` は「変更なし」
 - 差し戻し・質問：期待値を決められないケースはなし。マネージャーへの知らせ：（1）`src/students/students.service.spec.ts` の64・86行目に、C1 から残っている型の誤り（`desiredLessonsPerWeek` がない、TS2345）があり、`docs/framework/nestjs-prisma.md` の「既存の誤り」に書かれていない。H-01 の C5 で同じ2件を変えるときに引数へ足せば消える。（2）生徒の更新で受講希望回数をあとから入れる動き（SPEC-009 の後半）は 06 に項目がなく、テストを書いていない
 - 困ったこと：（1）呼ばれないまま残った `mockRejectedValueOnce` が次のテストを落とす（既存の `jest.clearAllMocks()` だけでは戻らない）。最初に1回やって、`afterEach` で戻すようにした。（2）06 は SPEC-006 の「両方失敗」で、どちらのエラーを投げるかを決めていないので、テストは「送信失敗」を含むエラーまでにした（07 の推測した点2）。（3）06-testing.md の層の表に「DTO の入力チェック」の行がない
+
+## [マネージャー] C1〜C4 の確認
+- C1〜C3（implementer）：bcd4494・dec5c14・b385a27・7b022ef。jest 147件成功、tsc（build）0件、build:admin・public 成功、既存テストのチェック（origin/develop）通過。完了の条件を満たす
+- C4（test-writer）：**テストのコミット 46e0e61**（「この run で書いたテスト」のチェックの基準）。新しいテスト37件、実装前に19件失敗（すべて実装待ち）
+- チームのナレッジ：ts-jest-29.4.md を足し、使ってみて分かったこと（tsconfig.build.json は spec を除く）を追記（agents-dev-team の作業ブランチ）
+- test-writer からの知らせ：students.service.spec.ts の型の誤り（TS2345、desiredLessonsPerWeek なし）は C5 の H-01 の変更で直す。SPEC-009 の後半（PUT であとから入れる）は serene の既存の動きでテストなし → レビューで未テストの分岐として見てもらう
+- 次にやること：implementer C5〜（手順8）→ runner → reviewer（opus：振り分け2）と balance-reviewer B
