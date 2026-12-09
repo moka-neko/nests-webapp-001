@@ -95,3 +95,11 @@
 - 既存のテストの変更の承認：work-log/approved-test-changes.txt に3ファイルを書いた（Q-006：mail.service.from.spec.ts、H-01：students.service.spec.ts、H-03：teachers.service.spec.ts）
 - 出したもの：06 の承認の行、approved-test-changes.txt
 - 次にやること：designer に 06 の第2版（採用された B-01〜B-03 の反映、H の回答）を頼む。並べて、窓口に調査 T-01（ts-jest の isolatedModules）を依頼する（C3 の資料の前まででよい）。そのあと implementer C1〜C3
+
+## [designer] 設計案の第2版（承認で採用された提案の反映）
+- 開始の指示：06 の第2版を末尾に追記する。採用された B-01〜B-03、H-01〜H-03 の回答、B-09 の扱い、調査の扱いを反映する（変わるところだけ）
+- モデル：opus（振り分け1、定義の既定）
+- 読んだもの：06-design.md（第1版の 1-1、3-1、4、5、6、使う技術、調査）、10-balance-review.md（B-01〜B-10）、log.md の承認の受け取り、work-log/approved-test-changes.txt、agents-dev-team の scripts/check-tests-unchanged.py（承認済みのファイルの扱い）
+- 出したもの：06-design.md の「第2版（承認で採用された提案の反映）」。C3 はアーキテクチャテストなし・資料1本・CI は PR と develop・main への push。B-09 は一部採用（findWeeklyInterviews の確かめと SPEC-007 の2件を外し、ダイアログの出し分けをやめる。SPEC-009 の DTO のテストと SPEC-007 の1件は残す）。チェックのスクリプトの基準は origin/develop のまま（承認済みのファイルで除く）
+- 差し戻し・質問：なし（人間に聞くことなし）
+- 困ったこと：承認がファイル単位のため、承認済みの3ファイルの中のほかの行の削除をスクリプトが見なくなる。reviewer の目の確かめで補う形にした（スクリプトを行単位の承認に対応させるのは改善の候補）

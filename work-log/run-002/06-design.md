@@ -490,3 +490,89 @@ develop の `runNotifications`（`Promise.allSettled` で全部を送ってか�
 
 - `ecr-push.yml` が push のたびに 0 秒で失敗している（ワークフローのファイルの問題。中身は手動の起動だけ）。develop の今の状態で、この run の変更とは関係ない。直すかは別の run で決める。
 - `npx tsc --noEmit -p tsconfig.json` は、ルートの tsconfig が `apps/` を含むため大量の誤りが出る（両側とも同じ。03）。この run では `tsconfig.build.json` で確かめる。
+
+---
+## 第2版（承認で採用された提案の反映）
+
+- 根拠：人間の回答（窓口経由、2026-12-09）。設計案「承認します、」、D-1〜D-5・H-01〜H-03「全ておすすめでお願いします」。D-4 は 10-balance-review.md の B-01〜B-03 を採る。
+- 第1版から**変わるところだけ**を書く。書いていないところは第1版のまま（D-1 案 A、D-2 そのまま、D-3 DB の制約は足さない、D-5 `.gitattributes` は入れない）。
+
+### 1-1. コミットの順番（C3 と C5 が変わる）
+
+| 順 | 担当 | 内容（第2版） | 第1版からの変更 |
+| --- | --- | --- | --- |
+| C1 | implementer | マージのコミット（第1版 1-2 のとおり） | なし |
+| C2 | implementer | `mail.service.from.spec.ts` の2行（第1版 5 のとおり） | なし |
+| C3 | implementer | `docs/framework/nestjs-prisma.md`（1ファイル）と `.github/workflows/ci.yml` の直し（下の「6」） | **アーキテクチャテストを作らない**（B-01）。資料は2本→1本（B-02）。CI を動かすブランチを変更（B-03） |
+| C4 | test-writer | この run の新しいテスト（追記だけ。下の「4」） | アーキテクチャテストを除く。B-09 の分を減らす |
+| C5〜 | implementer | SPEC ごとの変更。`students.service.spec.ts` の2件の期待値の変更（H-01 承認済み）もここ | H-01 の「承認されたら」を外す |
+
+### 3-1. 画面（B-09 の反映）
+
+- 確認のダイアログの文は**出し分けない**（1種類：「応募者と運営に面接 URL を案内します。よろしいですか？」の趣旨。文面は implementer が既存の画面の文に合わせる）。どちらの案内になるかは欄の説明文（第1版 3-1 の表の「説明」の行）で分かるため。第1版の推測した点 R-06 は取り下げる。
+
+### 3-2. 月曜リマインドの記録（H-02 確定）
+
+- 第1版の案1で確定：運営 LINE とメールの片方だけ送れても「今週は送った」と記録する（`upsert`、`notified: true`）。失敗した方はログに残す。両方失敗したときは記録せず例外。第1版 3-2・4 の書き方のまま。R-09 は解消。
+
+### 4. テストの方針（B-09 の扱い）
+
+B-09 は**一部を採る**。基準は「仕様（SPEC）が決めた動きを確かめるテストは残す。変えていない動きや、フレームワークの機能そのものを確かめるテストは書かない」（B-09、原則3）。
+
+| 第1版の行 | 第2版 | 理由 |
+| --- | --- | --- |
+| SPEC-012：`teachers.service.spec.ts` に「`findWeeklyInterviews` は確定済みも返す」 | **書かない** | この run で変えない動きの確かめ。SPEC-012 の変更（リマインドの対象から確定済みを除く）は `jobs.service.spec.ts` の追記で確かめる |
+| SPEC-007：`create-teacher.dto.spec.ts`（新規）「resumeUrl なしで誤りなし／URL の形でなければ誤り」と、`teachers.service.spec.ts` の「resumeUrl なしで `data.resumeUrl` が入らない」 | **`create-teacher.dto.spec.ts` の「resumeUrl なしで誤りなし」の1件だけ**。ほかの2件は書かない | 「履歴書なしで応募できる」は SPEC-007 が決めた動きで、受け付けるかを決めるのは DTO なので1件は残す。URL の形の確かめは以前からの動き（`@IsUrl()` そのもの）、service の1件は値を素通しするだけ |
+| SPEC-009：`create-student.dto.spec.ts`（新規）「なしは誤り、0・8・小数は誤り、1・7 は誤りなし」 | **残す** | 1〜7 は仕様が決めた独自の範囲で、D-3 で DB では守らないため、API（DTO）のこのテストが唯一の確かめ |
+| 画面（SPEC-003）の確かめ | 確認のダイアログの出し分けを確かめる項目を外す | 上の 3-1 |
+
+- そのほかの行（SPEC-004、006、010、012 の `jobs.service.spec.ts`）は第1版のまま。SPEC-006 の `jobs.service.spec.ts` は H-02 の案1で確定。
+
+### 5. 既存のテストの扱い（3件とも承認済み）
+
+| ファイル | 承認 | 誰がどう直すか（第2版） |
+| --- | --- | --- |
+| `src/mail/mail.service.from.spec.ts` | 済（Q-006） | 第1版のまま（C2） |
+| `src/students/students.service.spec.ts` | **済（H-01、2026-12-09）** | 第1版のまま（C5 以降。`mockStudent` に `desiredLessonsPerWeek: 2` を追記し、2件の期待値を `('suzuki@example.com', 2)` に） |
+| `src/teachers/teachers.service.spec.ts` | **済（H-03、2026-12-09）** | ファイルの編集はしない（C1 のマージで import の1行が入る） |
+
+- 3ファイルとも `work-log/approved-test-changes.txt` に書かれている（マネージャー、2026-12-09）。
+- **チェックのスクリプトの基準（第1版から変更）**：基準は `origin/develop` のまま（`python3 scripts/check-tests-unchanged.py /home/user/nests-webapp-001 origin/develop`）。serene の1行は承認済みのファイルとして除かれるため、第1版の「基準を C1 に変える」「2回実行する」は行わない。
+- 注意：承認はファイル単位で、スクリプトはこの3ファイルの中のほかの行の削除を見なくなる。reviewer は `git diff origin/develop -- <3ファイル>` の消えた行が、上で承認した行（mail 2行、students 2件の期待値、teachers の import 1行）だけであることを目で確かめる。
+- 追記で済むもの：第1版の一覧から**アーキテクチャテストを外す**。新しいファイルは `create-teacher.dto.spec.ts`（1件）と `create-student.dto.spec.ts`。
+
+### 使う技術（変わる行）
+
+- 「アーキテクチャテスト」の行を**削除**（作らない。B-01）。依存の向きは reviewer がレビューで確かめる（第1版で、今のコードが3つのルールを満たすことは確かめ済み）。
+
+### 6. 技術の資料・CI（D-4 確定：B-01〜B-03）
+
+1. **アーキテクチャテスト**：作らない（B-01）。
+2. **`docs/framework/nestjs-prisma.md`（1ファイル、1ページ程度）**：つまずいた点を中心に、今のコードの書き写しはしない（B-02）。書くこと：
+   - セッション開始の準備：`npm ci` → `npx prisma generate`（先に generate しないと unit・型の確かめが失敗する。run-001）
+   - テストの実行：unit は `npm test`（`src/**/*.spec.ts`）、e2e は `npm run test:e2e`（`test/*.e2e-spec.ts`、PostgreSQL が要る）
+   - 型は `npx tsc -p tsconfig.build.json --noEmit` で確かめる（jest が通っても型の誤りが残ることがある：03 で確かめた事実）。ルートの `tsconfig.json` は `apps/` を含むので型の確かめに使わない
+   - 検証の DB は作り直してよい（Q-011）
+   - 画面（`apps/admin`、`apps/public`）はテストの道具がないので、`npm run build:admin`・`npm run build:public` と目視で確かめる
+   - 書かないこと：ts-jest が型を見ない理由と、おすすめの型の確かめ方（**T-01 の回答が来てから**足す）。手元の PGlite の使い方（T-02 を依頼しないため）。各技術の版ごとの事実（T-03 を依頼しないため）
+3. **CI（`.github/workflows/ci.yml`）**：
+   - 動かすのは **PR（今の develop・main 向けのまま）と、develop・main への push**（`on.push.branches` を `[main]` → `[develop, main]`）。全ブランチの push にはしない（B-03）。手動の起動は残す。
+   - `npx prisma generate` のあとに `npm test`（unit）を足す。e2e は今のまま。
+   - `deploy.yml` は変えない（第1版のまま）。
+
+### 調査が必要なこと（第2版）
+
+| # | 扱い |
+| --- | --- |
+| T-01 | マネージャーが依頼済み。回答が来てから `docs/framework/nestjs-prisma.md` に足す（C3 で回答がなければ、上の「書かないこと」のまま進め、回答のあとに追記する） |
+| T-02 | 依頼しない。資料に PGlite のことを書かない |
+| T-03 | 依頼しない。資料に版ごとの事実を書かない |
+
+### 推測した点（第2版）
+
+- B-09 のうち、SPEC-007 の1件と SPEC-009 の DTO のテストを残したのは、私の判断（理由は上の 4 の表）。
+- 確認のダイアログの文面の細部は implementer に任せる（業務の判断を含まない表示の文のため）。
+
+### 人間に聞くこと（第2版）
+
+なし。
