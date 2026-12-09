@@ -55,10 +55,10 @@ export class JobsService {
       };
     }
 
-    const applicants = await findWeeklyInterviewApplications(
-      this.prisma,
-      weekDates,
-    );
+    // 確定面接日時がある応募者は、日程調整が済んでいるのでリマインドの対象にしない
+    const applicants = (
+      await findWeeklyInterviewApplications(this.prisma, weekDates)
+    ).filter((application) => !application.interviewScheduledAt);
     if (applicants.length === 0) {
       return base;
     }
@@ -69,12 +69,27 @@ export class JobsService {
     const message = buildWeeklyInterviewReminderMessage(scheduleUrl);
     const mailRecipients = await this.resolveOperatorEmails();
 
-    await this.lineService.pushMessageToGroup(message);
-    await this.mailService.sendMail(
-      mailRecipients,
-      MAIL_SUBJECTS.weeklyInterviewReminder,
-      message,
+    // 片方が失敗してももう片方は送る。1つでも送れたら「今週は送った」と記録する
+    const results = await Promise.allSettled([
+      this.lineService.pushMessageToGroup(message),
+      this.mailService.sendMail(
+        mailRecipients,
+        MAIL_SUBJECTS.weeklyInterviewReminder,
+        message,
+      ),
+    ]);
+    const failures = results.filter(
+      (result): result is PromiseRejectedResult => result.status === 'rejected',
     );
+    for (const failure of failures) {
+      this.logger.error(
+        'Failed to send weekly interview reminder',
+        failure.reason,
+      );
+    }
+    if (failures.length === results.length) {
+      throw failures[0].reason;
+    }
 
     await this.prisma.weeklyInterviewReminder.upsert({
       where: { weekStart },
