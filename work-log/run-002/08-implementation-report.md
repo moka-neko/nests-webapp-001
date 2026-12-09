@@ -255,3 +255,50 @@ API（`node dist/main`、dev-seed あり）、`vite`（admin）、`next dev`（p
 ### 本番に出したあとに確かめること
 
 なし。
+
+---
+## 第3版（SPEC-018・019・021 の追加）
+
+SPEC-020 は人間の回答待ち（Q-018〜Q-020）なので、今回は実装していない。コミット：`6408da3`（作業ブランチ `nests-webapp-001/run-002`。push していない）。
+
+### 実装したもの
+
+| 仕様ID | 場所 | 内容 | 根拠 |
+| --- | --- | --- | --- |
+| SPEC-018 | `apps/admin/src/pages/StudentsListPage.tsx:78` | 受講希望回数が空のとき `'—'` を `'未入力'` にした（編集画面と同じ文言） | 05 SPEC-018、Q-014（1） |
+| SPEC-018 | `docs/screen-design.md:618`（CRLF のまま） | 「空（以前の応募）は「—」」を「未入力」（編集画面と同じ）に直した | 07 第3版の確かめ方 |
+| SPEC-019 | `apps/admin/src/pages/StudentEditPage.tsx:146` | 「未入力」の選択肢に `disabled={Boolean(data.desiredLessonsPerWeek)}`。入っているときは選べない（灰色）。空のときは今のとおり選ばれている。送る処理（空なら `undefined`）は変えていない | 05 SPEC-019、Q-015（2）、09 T-09 |
+| SPEC-021 | `src/jobs/jobs.service.ts`（`sendWeeklyInterviewReminder`） | メールの送り先が0人のとき、`MailService.sendMail` を呼ばず、失敗した `Promise`（`Error('No operator mail recipients')`）を `Promise.allSettled` に渡す。既存の流れで、失敗として `logger.error` に残り、LINE が送れていれば「今週は送った」と記録し、LINE も失敗したらエラーで記録しない。`MailService` は変えていない | 05 SPEC-021、Q-017（2）、09 T-11、SPEC-006 |
+
+SPEC-021 は新しい分岐を1つ足しただけで、メール失敗の数え方・ログ・記録の流れは既存のものを使っている（`allSettled` の外に特別な処理を作っていない）。
+
+### 確かめ
+
+| 確かめ | 結果 |
+| --- | --- |
+| `npx jest` | 232件中、220件成功、12件失敗。失敗は `teachers.service.spec.ts` の SPEC-020 の新しいテスト12件だけ（07 の「失敗」と書いた teachers の12件と一致。人間の回答待ちのため想定どおり）。`jobs.service.spec.ts` の SPEC-021 の6件（新しい失敗4件を含む）はすべて成功。既存の211件は成功のまま |
+| `npx tsc -p tsconfig.build.json --noEmit` | エラーなし |
+| `npx tsc --noEmit -p tsconfig.json`（`src/`・`test/` の行） | `auth.service.spec.ts(142)`・`dev-seed.service.spec.ts`（47、61、71、81、91）の既存の誤りだけ。増減なし |
+| `npx eslint src/jobs/jobs.service.ts` | 指摘なし |
+| `npx eslint`（`apps/admin` で、変更した2ファイル） | `StudentEditPage.tsx:37` の `react-hooks/set-state-in-effect` が1件。**私の変更の前からある**（`git stash` して同じ指摘が出ることを確かめた。`useEffect` の中の `setForm` の既存の書き方。今回は直していない）。`StudentsListPage.tsx` は指摘なし |
+| `npx prettier --check`（`apps/admin` の2ファイル） | 変更の前から指摘あり（`git stash` で確かめた。管理画面は prettier のルールで整形されていない）。`jobs.service.ts` は指摘なし。管理画面のファイルは整形し直していない |
+| `npm run build:admin` | 成功（`tsc -b` を含む） |
+| `python3 scripts/check-tests-unchanged.py … bacfcd0` | 既存のテストの変更はありません |
+| 07 の SPEC-018 の grep | `StudentsListPage.tsx` の受講希望回数の空は `'未入力'`、`—` は残っていない。`screen-design.md:618` は「未入力」 |
+| 07 の SPEC-019 の grep | `StudentEditPage.tsx:146-148` の「未入力」に `disabled`（`data.desiredLessonsPerWeek` が入っているとき）。空のとき `disabled` は `false` |
+| 目視（起動して画面で見る） | **していない**。この環境に DB（PostgreSQL）と API の起動の用意がなく、画面は API のデータがないと開けない。07 の目視3通り（空の応募で保存できる／入っている応募で「未入力」が選べない／空の応募を回数をいじらず保存してもエラーにならない）は、reviewer か人間が確かめてほしい。3つ目は、送る処理を変えていない（空なら `undefined`）ことと、第2版の `update-student.dto.spec.ts`・`students.service.update.spec.ts` で API 側を確かめ済みであることが根拠 |
+
+### 将来のために足したもの
+
+なし。
+
+### 推測した点（第3版）
+
+1. SPEC-021 の「送り先0人」の判定を、`sendMail` を呼ぶ前（`mailRecipients.length === 0`）に `JobsService` で行った。07 の推測した点5どおり、テストは「送り先0人でも `sendMail` を呼ぶか」を決めていない。呼ばない形にしたのは、`MailService` が0件をスキップする既存の動き（T-05）と二重にならず、かつ失敗として数えるのに、`MailService` を変えずに済むため。
+2. エラーのログの文言は `Failed to send weekly interview reminder`（既存）に、理由 `No operator mail recipients`（私の案）が付く。
+3. SPEC-019 は、選択肢に出したまま `disabled`（灰色で選べない）にした。「出さない」でも仕様を満たすが、今の値が空でないことが分かるよう、見えるまま選べなくする方を選んだ（Q-015 の「選べないようにする」の範囲内）。
+4. 画面の `data.desiredLessonsPerWeek` を「入っている」の判定に使うので、保存したあと再取得されるまでは、保存前の値で判定される（保存後の画面の動きは変えていない。保存後に一覧へ戻る動きがあるため、実害はない見込みだが目視では確かめていない）。
+
+### 本番に出したあとに確かめること
+
+なし。

@@ -215,3 +215,17 @@
 - 要判断：SPEC-020 を入れると既存のテスト19件（teachers.service.spec.ts、確定面接日時が 2026-10-21 固定）が失敗する。時計を固定する準備の追記が要る → 既存のテストの変更として人間に確認（Q-018）。あわせて Q-019（notify=false）、Q-020（エラーのとき保存しない）
 - 判断：「ちょうど今」は SPEC-020 の文「今より過去」により過去でない（エラーにしない）とした（質問にしない）
 - 次にやること：回答待ちの間に、SPEC-018・019・021 の実装を implementer に頼む（SPEC-020 は回答のあと）
+
+## [マネージャー] Q-018〜Q-020 の回答
+- 人間（窓口経由、2026-12-10）：「おすすめで」。Q-018 1（既存のテスト teachers.service.spec.ts に時計を固定する準備を足すことを承認。approved-test-changes.txt にはすでにある）、Q-019 1、Q-020 1
+- 05 の SPEC-020 に反映
+- 次にやること：implementer（SPEC-018・019・021）が終わったら、test-writer（Q-019 の「通知しない」のテスト）→ implementer（Q-018 の準備の追記と SPEC-020）
+
+## [implementer] SPEC-018・019・021 の実装（C. 実装、第3版）
+- 開始の指示：run-002 で追加された SPEC-018・019・021 を実装する。SPEC-020 は人間の回答待ちなので今回はしない（teachers.service.spec.ts の第3版のテスト12件は失敗のままでよい）。既存のテスト・この run のテストは変えない
+- モデル：（定義の既定どおり）
+- 読んだもの：05-spec.md（SPEC-018〜021）、07-test-list.md 第3版、09-review.md の T-08・T-09・T-11、08-implementation-report.md、`docs/principles/01〜05・07`・`knowledge.md`・`handoffs.md`、`docs/framework/nestjs-prisma.md`、`jobs.service.ts`・`jobs.service.spec.ts`、`StudentsListPage.tsx`・`StudentEditPage.tsx`、`docs/screen-design.md`
+- 出したもの：コミット `6408da3`（`jobs.service.ts`、`StudentsListPage.tsx`、`StudentEditPage.tsx`、`docs/screen-design.md`）。08 に「第3版（SPEC-018・019・021 の追加）」
+- 確かめ：`npx jest` 232件中220件成功、失敗12件は SPEC-020 の新しいテストだけ（想定どおり）。tsc（build・テスト）は既存の誤りだけ、`npm run build:admin` 成功、`src/jobs/jobs.service.ts` の eslint 指摘なし。既存のテストの変更なし。目視は DB がなく未実施（08 に書いた）
+- 差し戻し・質問：なし（業務の判断が要る点なし）。マネージャーへの連絡：管理画面の `StudentEditPage.tsx:37` に、変更の前からある eslint の指摘（`react-hooks/set-state-in-effect`）と、prettier の指摘が管理画面のファイルにある。今回は直していない
+- 困ったこと：画面の確かめ（目視）に、API と DB を起動する手順が `docs/framework/nestjs-prisma.md` にない。目視の確かめ方を 07 に書くなら、起動の手順（DB、seed、管理者のログイン）もあると確かめられる
