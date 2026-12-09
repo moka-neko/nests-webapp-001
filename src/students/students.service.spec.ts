@@ -14,6 +14,7 @@ describe('StudentsService', () => {
     name: '鈴木 花子',
     phoneNumber: '090-9876-5432',
     nationality: '日本',
+    desiredLessonsPerWeek: 2,
     questions: null,
     submittedAt: new Date('2026-06-01T10:00:00.000Z'),
     updatedAt: new Date('2026-06-01T10:00:00.000Z'),
@@ -66,6 +67,7 @@ describe('StudentsService', () => {
         name: mockStudent.name,
         phoneNumber: mockStudent.phoneNumber,
         nationality: mockStudent.nationality,
+        desiredLessonsPerWeek: mockStudent.desiredLessonsPerWeek,
       });
 
       expect(result).toEqual(mockStudent);
@@ -74,7 +76,7 @@ describe('StudentsService', () => {
       );
       expect(
         mailServiceMock.sendStudentApplicationConfirmation,
-      ).toHaveBeenCalledWith('suzuki@example.com');
+      ).toHaveBeenCalledWith('suzuki@example.com', 2);
     });
 
     it('運営LINEが失敗しても確認メールは送信する', async () => {
@@ -88,12 +90,13 @@ describe('StudentsService', () => {
         name: mockStudent.name,
         phoneNumber: mockStudent.phoneNumber,
         nationality: mockStudent.nationality,
+        desiredLessonsPerWeek: mockStudent.desiredLessonsPerWeek,
       });
 
       expect(result).toEqual(mockStudent);
       expect(
         mailServiceMock.sendStudentApplicationConfirmation,
-      ).toHaveBeenCalledWith('suzuki@example.com');
+      ).toHaveBeenCalledWith('suzuki@example.com', 2);
     });
   });
 

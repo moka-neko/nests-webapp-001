@@ -64,11 +64,14 @@ export class MailService {
     });
   }
 
-  async sendStudentApplicationConfirmation(email: string): Promise<void> {
+  async sendStudentApplicationConfirmation(
+    email: string,
+    desiredLessonsPerWeek?: number | null,
+  ): Promise<void> {
     await this.sendMail(
       email,
       MAIL_SUBJECTS.studentApplicationConfirmation,
-      buildStudentApplicationConfirmationBody(email),
+      buildStudentApplicationConfirmationBody(email, desiredLessonsPerWeek),
     );
   }
 

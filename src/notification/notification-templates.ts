@@ -74,8 +74,19 @@ export function buildTeacherApplicationConfirmationBody(
   return lines.join('\n');
 }
 
-export function buildStudentApplicationConfirmationBody(email: string): string {
-  return `${email} 様\n\nご応募ありがとうございます。応募を受け付けました。`;
+export function buildStudentApplicationConfirmationBody(
+  email: string,
+  desiredLessonsPerWeek?: number | null,
+): string {
+  const lines = [
+    `${email} 様`,
+    '',
+    'ご応募ありがとうございます。応募を受け付けました。',
+  ];
+  if (desiredLessonsPerWeek) {
+    lines.push(`受講希望回数: 週${desiredLessonsPerWeek}回`);
+  }
+  return lines.join('\n');
 }
 
 /** LINE 通知テンプレート */

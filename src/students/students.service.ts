@@ -79,7 +79,10 @@ export class StudentsService {
     );
     await this.runNotifications([
       this.lineService.pushMessageToGroup(message),
-      this.mailService.sendStudentApplicationConfirmation(record.email),
+      this.mailService.sendStudentApplicationConfirmation(
+        record.email,
+        record.desiredLessonsPerWeek,
+      ),
     ]);
   }
 
