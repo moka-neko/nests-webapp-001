@@ -85,6 +85,18 @@ describe('MailService', () => {
       );
       expect(sendSpy.mock.calls[0][2]).toContain('ご応募ありがとうございます');
     });
+
+    it('受講希望回数を渡した場合、本文に「受講希望回数: 週3回」を含む（SPEC-010）', async () => {
+      process.env.MAIL_HOST = 'smtp.example.com';
+      process.env.MAIL_USER = 'noreply@example.com';
+      const sendSpy = jest.spyOn(service, 'sendMail').mockResolvedValue();
+
+      await service.sendStudentApplicationConfirmation('suzuki@example.com', 3);
+
+      expect(sendSpy).toHaveBeenCalledTimes(1);
+      expect(sendSpy.mock.calls[0][0]).toBe('suzuki@example.com');
+      expect(sendSpy.mock.calls[0][2]).toContain('受講希望回数: 週3回');
+    });
   });
 
   describe('sendTeacherApplicationConfirmation', () => {

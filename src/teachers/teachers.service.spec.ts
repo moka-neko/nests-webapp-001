@@ -60,6 +60,22 @@ describe('TeachersService', () => {
     createOrUpdateMeeting: jest.fn(),
   };
 
+  /**
+   * 通知の失敗を試すテスト用。mockRejectedValueOnce が呼ばれないまま残ると
+   * 次のテストに持ち越されるので、テストごとに通知のモックを成功の状態へ戻す。
+   */
+  const restoreNotificationMocks = () => {
+    for (const mock of [
+      lineServiceMock.pushMessage,
+      lineServiceMock.pushMessageToGroup,
+      mailServiceMock.sendTeacherInterviewInvitation,
+      mailServiceMock.sendTeacherMeetingUrlNotification,
+    ]) {
+      mock.mockReset();
+      mock.mockResolvedValue(undefined);
+    }
+  };
+
   beforeEach(async () => {
     jest.clearAllMocks();
     lineServiceMock.pushMessageToGroup.mockResolvedValue(undefined);
@@ -399,6 +415,164 @@ describe('TeachersService', () => {
         service.updateMeetingUrl('missing', { meetingUrl }),
       ).rejects.toThrow(NotFoundException);
     });
+
+    describe('確定面接日時がある応募に手入力した場合（SPEC-004）', () => {
+      const scheduledAt = new Date('2026-10-21T05:00:00.000Z'); // 2026-10-21(水) 14:00 JST
+      const scheduled = {
+        ...mockTeacher,
+        interviewScheduledAt: scheduledAt,
+        lineUserId: 'U-teacher',
+      };
+
+      beforeEach(() => {
+        prismaMock.teacherApplication.findUnique.mockResolvedValue(scheduled);
+        prismaMock.teacherApplication.update.mockResolvedValue({
+          ...scheduled,
+          meetingUrl,
+        });
+      });
+
+      afterEach(restoreNotificationMocks);
+
+      it('応募者へ日時とURLのメールを送る', async () => {
+        await service.updateMeetingUrl('teacher-uuid-1', { meetingUrl });
+
+        expect(
+          mailServiceMock.sendTeacherInterviewInvitation,
+        ).toHaveBeenCalledWith(
+          'yamada@example.com',
+          '山田 太郎',
+          scheduledAt,
+          meetingUrl,
+        );
+      });
+
+      it('URLだけのメールは送らない', async () => {
+        await service.updateMeetingUrl('teacher-uuid-1', { meetingUrl });
+
+        expect(
+          mailServiceMock.sendTeacherMeetingUrlNotification,
+        ).not.toHaveBeenCalled();
+      });
+
+      it('LINE連携済みなら応募者へ日時とURLをLINEで送る', async () => {
+        await service.updateMeetingUrl('teacher-uuid-1', { meetingUrl });
+
+        expect(lineServiceMock.pushMessage).toHaveBeenCalledTimes(1);
+        const [userId, text] = lineServiceMock.pushMessage.mock.calls[0] as [
+          string,
+          string,
+        ];
+        expect(userId).toBe('U-teacher');
+        expect(text).toContain('2026年10月21日(水) 14:00');
+        expect(text).toContain(meetingUrl);
+      });
+
+      it('運営グループLINEへ「面接URL発行」の通知を送る', async () => {
+        await service.updateMeetingUrl('teacher-uuid-1', { meetingUrl });
+
+        expect(lineServiceMock.pushMessageToGroup).toHaveBeenCalledTimes(1);
+        const [text] = lineServiceMock.pushMessageToGroup.mock.calls[0] as [
+          string,
+        ];
+        expect(text).toContain('【面接URL発行】');
+        expect(text).toContain('2026年10月21日(水) 14:00');
+        expect(text).toContain(meetingUrl);
+      });
+
+      it('保存するのは meetingUrl だけで、meetingEventId は変えない', async () => {
+        await service.updateMeetingUrl('teacher-uuid-1', { meetingUrl });
+
+        expect(prismaMock.teacherApplication.update).toHaveBeenCalledWith(
+          expect.objectContaining({
+            where: { id: 'teacher-uuid-1' },
+            data: { meetingUrl },
+          }),
+        );
+      });
+
+      it.each([
+        ['応募者へのLINE', 'pushMessage'],
+        ['メール', 'sendTeacherInterviewInvitation'],
+        ['運営グループLINE', 'pushMessageToGroup'],
+      ] as const)(
+        '%sが失敗しても、ほかの通知も送られ、結果は返る（SPEC-006）',
+        async (_label, failing) => {
+          const mocks = {
+            pushMessage: lineServiceMock.pushMessage,
+            pushMessageToGroup: lineServiceMock.pushMessageToGroup,
+            sendTeacherInterviewInvitation:
+              mailServiceMock.sendTeacherInterviewInvitation,
+          };
+          mocks[failing].mockRejectedValueOnce(new Error('send failed'));
+
+          await expect(
+            service.updateMeetingUrl('teacher-uuid-1', { meetingUrl }),
+          ).resolves.toMatchObject({ meetingUrl });
+
+          // 失敗させた通知も含め、3つとも1回ずつ試みられている（1つの失敗で残りを止めない）
+          for (const [name, mock] of Object.entries(mocks)) {
+            expect({ name, called: mock.mock.calls.length }).toEqual({
+              name,
+              called: 1,
+            });
+          }
+        },
+      );
+    });
+
+    describe('確定面接日時がない応募に手入力した場合（SPEC-005）', () => {
+      afterEach(restoreNotificationMocks);
+
+      it('日時つきの案内メールは送らない', async () => {
+        prismaMock.teacherApplication.findUnique.mockResolvedValue(mockTeacher);
+        prismaMock.teacherApplication.update.mockResolvedValue({
+          ...mockTeacher,
+          meetingUrl,
+        });
+
+        await service.updateMeetingUrl('teacher-uuid-1', { meetingUrl });
+
+        expect(
+          mailServiceMock.sendTeacherInterviewInvitation,
+        ).not.toHaveBeenCalled();
+      });
+
+      it.each([
+        ['応募者へのLINE', 'pushMessage'],
+        ['メール', 'sendTeacherMeetingUrlNotification'],
+        ['運営グループLINE', 'pushMessageToGroup'],
+      ] as const)(
+        '%sが失敗しても、ほかの通知も送られ、結果は返る（SPEC-006）',
+        async (_label, failing) => {
+          const linked = { ...mockTeacher, lineUserId: 'U-teacher' };
+          prismaMock.teacherApplication.findUnique.mockResolvedValue(linked);
+          prismaMock.teacherApplication.update.mockResolvedValue({
+            ...linked,
+            meetingUrl,
+          });
+          const mocks = {
+            pushMessage: lineServiceMock.pushMessage,
+            pushMessageToGroup: lineServiceMock.pushMessageToGroup,
+            sendTeacherMeetingUrlNotification:
+              mailServiceMock.sendTeacherMeetingUrlNotification,
+          };
+          mocks[failing].mockRejectedValueOnce(new Error('send failed'));
+
+          await expect(
+            service.updateMeetingUrl('teacher-uuid-1', { meetingUrl }),
+          ).resolves.toMatchObject({ meetingUrl });
+
+          // 失敗させた通知も含め、3つとも1回ずつ試みられている（1つの失敗で残りを止めない）
+          for (const [name, mock] of Object.entries(mocks)) {
+            expect({ name, called: mock.mock.calls.length }).toEqual({
+              name,
+              called: 1,
+            });
+          }
+        },
+      );
+    });
   });
 
   describe('update', () => {
@@ -567,6 +741,48 @@ describe('TeachersService', () => {
 
       await expect(service.issueMeeting(scheduled.id, {})).rejects.toThrow(
         'Google Meet 連携が未設定です',
+      );
+    });
+
+    describe('通知の失敗の扱い（SPEC-006）', () => {
+      afterEach(restoreNotificationMocks);
+
+      it.each([
+        ['応募者へのLINE', 'pushMessage'],
+        ['メール', 'sendTeacherInterviewInvitation'],
+        ['運営グループLINE', 'pushMessageToGroup'],
+      ] as const)(
+        '%sが失敗しても、ほかの通知も送られ、結果は返る（SPEC-006）',
+        async (_label, failing) => {
+          prismaMock.teacherApplication.findUnique.mockResolvedValue(scheduled);
+          prismaMock.teacherApplication.update.mockImplementation(
+            ({ data }: { data: object }) =>
+              Promise.resolve({ ...scheduled, ...data }),
+          );
+          const mocks = {
+            pushMessage: lineServiceMock.pushMessage,
+            pushMessageToGroup: lineServiceMock.pushMessageToGroup,
+            sendTeacherInterviewInvitation:
+              mailServiceMock.sendTeacherInterviewInvitation,
+          };
+          mocks[failing].mockRejectedValueOnce(new Error('send failed'));
+
+          await expect(
+            service.issueMeeting(scheduled.id, {
+              meetingUrl: 'https://meet.google.com/manual-url',
+            }),
+          ).resolves.toMatchObject({
+            meetingUrl: 'https://meet.google.com/manual-url',
+          });
+
+          // 失敗させた通知も含め、3つとも1回ずつ試みられている（1つの失敗で残りを止めない）
+          for (const [name, mock] of Object.entries(mocks)) {
+            expect({ name, called: mock.mock.calls.length }).toEqual({
+              name,
+              called: 1,
+            });
+          }
+        },
       );
     });
   });

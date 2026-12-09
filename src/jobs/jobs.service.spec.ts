@@ -162,4 +162,119 @@ describe('JobsService', () => {
     });
     expect(prismaMock.teacherApplication.findMany).not.toHaveBeenCalled();
   });
+
+  describe('確定面接日時がある応募者（SPEC-012）', () => {
+    const confirmed = {
+      id: 'confirmed',
+      nameKanji: '確定 済子',
+      status: TeacherApplicationStatus.PENDING,
+      interviewCandidateDates: ['2026-10-20'],
+      interviewScheduledAt: new Date('2026-10-20T05:00:00.000Z'),
+    };
+    const unconfirmed = {
+      id: 'unconfirmed',
+      nameKanji: '未定 太郎',
+      status: TeacherApplicationStatus.INTERVIEW,
+      interviewCandidateDates: ['2026-10-21'],
+      interviewScheduledAt: null,
+    };
+
+    beforeEach(() => {
+      prismaMock.weeklyInterviewReminder.findUnique.mockResolvedValue(null);
+      prismaMock.weeklyInterviewReminder.upsert.mockResolvedValue({});
+    });
+
+    it('リマインドの対象に入れず、人数にも数えない', async () => {
+      prismaMock.teacherApplication.findMany.mockResolvedValue([
+        confirmed,
+        unconfirmed,
+      ]);
+
+      const result = await service.sendWeeklyInterviewReminder({ now });
+
+      expect(result).toMatchObject({ notified: true, applicantCount: 1 });
+      expect(prismaMock.weeklyInterviewReminder.upsert).toHaveBeenCalledWith(
+        expect.objectContaining({
+          create: { weekStart: '2026-10-19', applicantCount: 1 },
+        }),
+      );
+    });
+
+    it('対象が全員確定済みの週は、通知せず記録もしない', async () => {
+      prismaMock.teacherApplication.findMany.mockResolvedValue([confirmed]);
+
+      const result = await service.sendWeeklyInterviewReminder({ now });
+
+      expect(result).toMatchObject({ notified: false, applicantCount: 0 });
+      expect(lineServiceMock.pushMessageToGroup).not.toHaveBeenCalled();
+      expect(mailServiceMock.sendMail).not.toHaveBeenCalled();
+      expect(prismaMock.weeklyInterviewReminder.upsert).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('通知の失敗の扱い（SPEC-006、設計 H-02 案1）', () => {
+    const applicant = {
+      id: 'a',
+      nameKanji: '山田 太郎',
+      status: TeacherApplicationStatus.PENDING,
+      interviewCandidateDates: ['2026-10-20'],
+      interviewScheduledAt: null,
+    };
+
+    beforeEach(() => {
+      prismaMock.weeklyInterviewReminder.findUnique.mockResolvedValue(null);
+      prismaMock.weeklyInterviewReminder.upsert.mockResolvedValue({});
+      prismaMock.teacherApplication.findMany.mockResolvedValue([applicant]);
+    });
+
+    // 呼ばれないまま残った mockRejectedValueOnce を次のテストへ持ち越さない
+    afterEach(() => {
+      lineServiceMock.pushMessageToGroup.mockReset();
+      lineServiceMock.pushMessageToGroup.mockResolvedValue(undefined);
+      mailServiceMock.sendMail.mockReset();
+      mailServiceMock.sendMail.mockResolvedValue(undefined);
+    });
+
+    it('運営LINEが失敗しても、メールは送り、今週は送ったと記録する', async () => {
+      lineServiceMock.pushMessageToGroup.mockRejectedValueOnce(
+        new Error('LINE push message failed: 400'),
+      );
+
+      const result = await service.sendWeeklyInterviewReminder({ now });
+
+      expect(mailServiceMock.sendMail).toHaveBeenCalledTimes(1);
+      expect(result.notified).toBe(true);
+      expect(prismaMock.weeklyInterviewReminder.upsert).toHaveBeenCalledTimes(
+        1,
+      );
+    });
+
+    it('メールが失敗しても、運営LINEは送り、今週は送ったと記録する', async () => {
+      mailServiceMock.sendMail.mockRejectedValueOnce(
+        new Error('mail send failed'),
+      );
+
+      const result = await service.sendWeeklyInterviewReminder({ now });
+
+      expect(lineServiceMock.pushMessageToGroup).toHaveBeenCalledTimes(1);
+      expect(result.notified).toBe(true);
+      expect(prismaMock.weeklyInterviewReminder.upsert).toHaveBeenCalledTimes(
+        1,
+      );
+    });
+
+    it('LINEもメールも失敗した場合、エラーになり、記録しない', async () => {
+      lineServiceMock.pushMessageToGroup.mockRejectedValueOnce(
+        new Error('LINE 送信失敗'),
+      );
+      mailServiceMock.sendMail.mockRejectedValueOnce(
+        new Error('メール送信失敗'),
+      );
+
+      await expect(
+        service.sendWeeklyInterviewReminder({ now }),
+      ).rejects.toThrow(/送信失敗/);
+      expect(prismaMock.weeklyInterviewReminder.upsert).not.toHaveBeenCalled();
+    });
+  });
 });

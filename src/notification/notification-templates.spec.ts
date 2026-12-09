@@ -86,4 +86,28 @@ describe('buildStudentApplicationConfirmationBody', () => {
     expect(body).not.toContain('/line-link');
     expect(body).not.toContain('LINE');
   });
+
+  it.each([{ times: 1 }, { times: 3 }, { times: 7 }])(
+    '受講希望回数が $times の場合、本文に「受講希望回数: 週$times回」を含む（SPEC-010）',
+    ({ times }) => {
+      const body = buildStudentApplicationConfirmationBody(
+        'suzuki@example.com',
+        times,
+      );
+
+      expect(body).toContain(`受講希望回数: 週${times}回`);
+    },
+  );
+
+  it.each([null, undefined])(
+    '受講希望回数が %s の場合、受講希望回数の行を含めない（SPEC-009、010）',
+    (times) => {
+      const body = buildStudentApplicationConfirmationBody(
+        'suzuki@example.com',
+        times,
+      );
+
+      expect(body).not.toContain('受講希望回数');
+    },
+  );
 });
