@@ -168,3 +168,11 @@
 - 判断：B-13 見送り（`type="url"`・サーバーの `@IsUrl()` は ftp を通し、`fieldErrors` は英語のメッセージを出すため、自前の確かめが役割をもつ）。B-14 見送り（履歴の作り直しになり、eslint を通すための整形でもある）
 - 確かめ：jest 184件成功、tsc（build）エラーなし、tsc（tsconfig.json）は既存のテストの型エラーだけ、eslint 指摘なし
 - 困ったこと：なし
+
+## [test-writer] 差し戻し1回目：未テストの分岐 T-01〜T-05、R-01 のテスト
+- 開始の指示：09 の T-01〜T-05（技術的な未テストの分岐）と、08 第2版の R-01（通知が2つ以上失敗したとき）のテストを足す。T-06・T-07 は不要、T-08〜T-11 は人間に質問中なので書かない。既存のテストのファイルには追記だけ
+- 読んだもの：09-review.md、08-implementation-report.md（第2版）、05-spec.md、06-design.md（関係する表）、07-test-list.md、`docs/principles/06-testing.md`、`docs/framework/nestjs-prisma.md`、`teachers.service.ts`・`students.service.ts`・`mail.service.ts`・`update-student.dto.ts`・`update-teacher.dto.ts`、既存の spec（teachers・students・mail・create-student.dto）、hook `protect-existing-tests.py`
+- 出したもの：テストのコミット `fb7cff6`（27件。`teachers.service.spec.ts`・`mail.service.spec.ts` に追記、新規3ファイル：`students/dto/update-student.dto.spec.ts`、`students/students.service.update.spec.ts`、`students/students.service.notification-failure.spec.ts`）。07-test-list.md に第2版を追記
+- 確かめ：`npx jest` 31ファイル・211件すべて成功。R-01 を直す前の実装（6511cb4）に一時的に戻すと R-01 の5件が失敗し、実装を戻すと通る（効くテストであることの確かめ）。tsc は既存の auth・dev-seed の誤りだけ、eslint・prettier は足した5ファイルで指摘なし。`check-tests-unchanged.py` は 46e0e61・origin/develop ともに「変更なし」
+- 期待値を決められなかったケース：なし
+- 困ったこと：なし。`students.service.spec.ts` が CRLF のため、追記の代わりに新規ファイルにした（Edit での改行コードの混在を避けるため）
