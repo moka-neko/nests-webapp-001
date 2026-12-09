@@ -304,13 +304,14 @@ export class TeachersController {
 
   /**
    * PATCH /api/v1/teachers/applications/{id}/meeting-url
-   * 面接用 Google Meet URL を登録し、応募者へメールおよび LINE 通知を行う。
+   * 面接URLを手入力で登録し、応募者へメールおよび LINE 通知を行う。
+   * 確定面接日時があれば日時つき、なければ URL だけの案内を送る。
    */
   @Patch(':id/meeting-url')
   @ApiOperation({
-    summary: '面接用 Google Meet URL の登録',
+    summary: '面接URLの登録（手入力）',
     description:
-      '面接用 Google Meet URL を登録し、応募者へメールおよび LINE（連携済みの場合）で通知する。運営グループへも LINE 通知する。',
+      '面接URLを手入力で登録し、応募者へメールおよび LINE（連携済みの場合）で通知する。運営グループへも LINE 通知する。確定面接日時が保存されていれば「日時＋URL」、なければ「URLだけ」の案内を送る。',
   })
   @ApiParam({
     name: 'id',
@@ -334,7 +335,10 @@ export class TeachersController {
     @Param('id') id: string,
     @Body() updateTeacherMeetingUrlDto: UpdateTeacherMeetingUrlDto,
   ): Promise<TeacherApplicationResponseDto> {
-    return this.teachersService.updateMeetingUrl(id, updateTeacherMeetingUrlDto);
+    return this.teachersService.updateMeetingUrl(
+      id,
+      updateTeacherMeetingUrlDto,
+    );
   }
 
   /**
