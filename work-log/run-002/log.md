@@ -112,3 +112,12 @@
 - 確かめ：C1 のあと `npx jest` は 145 件成功・2 件失敗（予告どおり）。C2 のあと 147 件すべて成功。`tsc -p tsconfig.build.json --noEmit` 0 件、`build:admin`・`build:public` 成功。`check-tests-unchanged.py … origin/develop` は変更なし。試しのマージ（a78ba81）との差は6ファイルの見た目・並びだけ（理由は 08）
 - 差し戻し・質問：なし（業務の判断が要る点はなかった）
 - 困ったこと：（1）マージの衝突の一部（TeacherDetailPage、teacher/page.tsx など）は、git の標準の衝突の塊が両側の別の場所の変更をまとめていて、塊ごとに「どちらを取る」では解けず、手で組み直した。`.gitattributes` がないため、行末だけの違いでぶつかる7ファイルは、行末をそろえてから3者マージして解いた。（2）マネージャーの指示「型は `tsc -p tsconfig.build.json --noEmit` で確かめる」は、`tsconfig.build.json` が spec を除くため、テストの型は見えない。資料には正しい確かめ方を書いた（08 の推測した点2、「使ってみて分かったこと」）。チームの記事 `ts-jest-29.4.md` の K-03 に「テストを含む tsconfig を選ぶ」の補足と、版の範囲の追記を提案する
+
+## [test-writer] 新しいテスト（手順7、C4）
+- 開始の指示：06 の第1版「4. テストの方針」「5. 既存のテストの扱い」と第2版（B-09 で外した分は書かない）に沿って、SPEC-003〜012 のテストを書く。既存のテストのファイルは追記だけ。`students.service.spec.ts` の2件の期待値の変更は C5（implementer）で、私はしない。画面（SPEC-003・007・008）は確かめ方を書く。期待値を決められないものは質問で返す。push しない
+- モデル：sonnet（定義の既定）
+- 読んだもの：05-spec.md、06-design.md（第1版の 1・3・API 一覧・関数の形・4・5、第2版）、08-implementation-report.md、work-log/approved-test-changes.txt、docs/framework/nestjs-prisma.md、既存の `*.spec.ts` 5本と対応するサービス・DTO・`notification-templates.ts`・`weekly-interviews.ts`、チームの 06-testing.md・05-errors.md・knowledge.md・handoffs.md・work-log README・ひな形 07・`ts-jest-29.4.md`・check-tests-unchanged.py・hook
+- 出したもの：テストのコミット 46e0e61（既存4ファイルへ追記、新規3ファイル）、07-test-list.md
+- 結果：`npx jest` 184件のうち新しい 37件で 19件失敗・18件成功、既存 147件は全部通る。失敗は全部「実装がまだ仕様どおりでない」理由。型の新しい誤りは、関数の引数が増える3か所（TS2554）だけ。`check-tests-unchanged.py … origin/develop` と `… 46e0e61` は「変更なし」
+- 差し戻し・質問：期待値を決められないケースはなし。マネージャーへの知らせ：（1）`src/students/students.service.spec.ts` の64・86行目に、C1 から残っている型の誤り（`desiredLessonsPerWeek` がない、TS2345）があり、`docs/framework/nestjs-prisma.md` の「既存の誤り」に書かれていない。H-01 の C5 で同じ2件を変えるときに引数へ足せば消える。（2）生徒の更新で受講希望回数をあとから入れる動き（SPEC-009 の後半）は 06 に項目がなく、テストを書いていない
+- 困ったこと：（1）呼ばれないまま残った `mockRejectedValueOnce` が次のテストを落とす（既存の `jest.clearAllMocks()` だけでは戻らない）。最初に1回やって、`afterEach` で戻すようにした。（2）06 は SPEC-006 の「両方失敗」で、どちらのエラーを投げるかを決めていないので、テストは「送信失敗」を含むエラーまでにした（07 の推測した点2）。（3）06-testing.md の層の表に「DTO の入力チェック」の行がない
