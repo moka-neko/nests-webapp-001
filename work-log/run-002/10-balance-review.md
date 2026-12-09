@@ -24,7 +24,20 @@
 
 ## B. 実装後
 
-（手順9で書く。番号は B-11 から）
+対象：C2〜C12（`git diff bcd4494 7453a26`、work-log 除く。21ファイル、+952/-159。うちテストと docs で約6割）。C1 のマージの中身は対象外。
+
+全体の印象：**ちょうどよい（軽い寄り）**。本体のコードは SPEC ごとの小さな変更（`teachers.service.ts` +57、`jobs.service.ts` +33、確認メールの引数1つ、画面の欄を1つにまとめる）で、新しいクラス・層・設定・拡張点はない。`Promise.allSettled` や既存の `runNotifications` の再利用は、NestJS の通常の書き方。A で指摘した重い物のうち、アーキテクチャテストは作られず、`docs/framework/` は1ファイル38行に収まった。残るのはテストの置き方の小さな点だけ。
+
+| # | 場所（ファイル:行） | 気になる点 | 一般的にはどう作るか | 分類 | 理由 |
+| --- | --- | --- | --- | --- | --- |
+| B-11 | `src/students/students.service.confirmation-mail.spec.ts`（新規84行） | 「確認メールの送信に `desiredLessonsPerWeek` を渡す」1点のために、モジュールの組み立て（モック3つ、`beforeEach`）まるごとの新しいファイルを作っている。既存の `students.service.spec.ts` に同じ準備がある | 既存の spec の `describe` に1〜2件足す。別ファイルにしても、準備は共通化する | 原則の範囲で直せる（優先度低） | 既存のテストを書き換えない（共通ルール3）を、「既存のファイルに足すのも避ける」まで広げて読んだ形に見える。足すだけなら書き換えではない。ただし新ファイルでも害は小さい |
+| B-12 | `src/students/dto/create-student.dto.spec.ts`（新規40行）、`src/teachers/dto/create-teacher.dto.spec.ts`（新規21行） | class-validator のデコレーター（`@Min`・`@Max`・`@IsInt`・`@IsOptional`）の動作そのものを確かめるテスト。特に teacher 側は「履歴書URLがなくても通る」の1件だけ | DTO は、独自の検証ルールがあるときだけテストする。`@IsOptional()` や 1〜7 の範囲は、e2e の1リクエストか、書かなくてよい。残すなら student 側（範囲の境界）だけ | 原則の範囲で直せる（優先度低） | A の B-09 と同じ。フレームワークの機能の再確認。保守の手間は小さく、害はない |
+| B-13 | `apps/public/app/apply/teacher/page.tsx` の `isHttpUrl`（末尾）と送信時の確認 | `<input type="url">` がブラウザの確認をもつのに、http/https の確認を自前の関数とエラー表示でもう一度書いている | `type="url"` とサーバー側の DTO の検証に任せ、エラーはサーバーの応答を出す（このページには `fe`（サーバーの欄ごとの誤り）を表示する仕組みがすでにある）。管理画面の `handleMeetingUrlSubmit` と同じ書き方にそろえたなら、それはそれで一貫している | 原則の範囲で直せる（優先度低） | 小さな重複。管理画面側にも同じ形があり、既存の流儀に合わせたとも読めるので、見送りでも自然 |
+| B-14 | `src/teachers/teachers.controller.ts`、`teachers.service.ts` の `update` の分割代入、`ci.yml` の `on.push` | 仕様と関係のない prettier の整形（2か所）が C5〜C11 に混ざっている。CI は `pull_request` と `develop`・`main` への push の両方で動く（PR がある作業ブランチの二重実行はなくなったので、これは A の B-03 の指摘が解消した形） | 整形だけの変更は別コミットにする（実装報告に「eslint を通すため」と書いてあり、C11 の中で理由を示している点は妥当） | 原則の範囲で直せる（優先度は最も低い） | 差分が数行で、読みにくさへの影響はほぼない。記録のみ |
+
+- 指摘なしと判断した点（確認）：`updateMeetingUrl` の出し分け（確定日時の有無で `notifyMeeting` / `notifyMeetingUrlRegistered`）、`notifyMeeting` を3通知の並列送信にして `runNotifications` に渡す変更、`jobs.service.ts` の `allSettled`、管理画面の欄を1つにして状態を `meetingError`・`meetingMessage` に一本化した変更、確認ダイアログの文を `MEETING_CONFIRM_MESSAGE` の1つにした変更（A の B-09 の提案のとおり）、`docs/framework/nestjs-prisma.md`（38行）。どれも一般的な作り方で、軽い。
+- 原則が合っていない指摘（原則の変更の依頼の候補）：今回はなし。B-11〜B-14 は、いずれも原則を守ったまま軽くできる。
+- 優先度：どれも直さなくてよい水準。直すなら B-11、B-12 の順。
 
 ## 提案への対応
 

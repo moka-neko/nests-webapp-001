@@ -137,3 +137,26 @@
 - 確かめ：`npx jest` 28ファイル・184件すべて成功（C4 で失敗していた19件も通る）。`tsc -p tsconfig.build.json --noEmit` 0件。`tsc --noEmit -p tsconfig.json` の src/・test/ は既存の auth.service.spec.ts・dev-seed.service.spec.ts のみ（students.service.spec.ts の誤りは消えた）。`build:admin`・`build:public` 成功。変更したファイルの `eslint` 指摘なし。e2e（PostgreSQL 16 をこの環境で起動）18件成功。`check-tests-unchanged.py`（origin/develop、46e0e61）はどちらも「変更なし」。画面は API・vite・next dev を起動し、headless Chrome で詳細画面（確定面接日時あり・なし）、確認のダイアログ、応募フォームの並びと履歴書 URL の送信を確かめた
 - 差し戻し・質問：マネージャーへ Q-A（SPEC-009「未入力」の出し方：生徒の一覧は C1 で「—」、編集は「未入力」。06 は C1 のまま。一覧も「未入力」にそろえるか）。ほかに業務の判断が要る点はなかった
 - 困ったこと：（1）設計 3-1 の「develop の `meetingUrl…` 一式を残す」と「結果のメッセージを1か所に出す」が両立しない（develop の手入力側は `meetingUrlError`、serene の発行側は `meetingError`・`meetingMessage` と別の表示のため）。メッセージの状態を serene 側に一本化した（08 の推測した点3）。（2）改行コードが CRLF のファイル（TeacherDetailPage、teacher/page.tsx、students.service.ts、students.service.spec.ts、設計書2本）は、`prettier --write` が LF に変えてしまう（students.service.ts で起きて戻した）。変えるときは CRLF を保つ python で書き換えた。`docs/framework/nestjs-prisma.md` の「改行コード」の節に、prettier の注意を足すと役に立つ。（3）`teachers.controller.ts` に develop 由来の prettier 指摘が1行あり、変更したファイルの eslint を通すため整形した。（4）e2e は CI でしか回さない前提だったが、この環境に PostgreSQL 16 が入っていて回せた（手順は 08）
+
+## [balance-reviewer] 手順9：実装後のやりすぎレビュー（B）
+- 指示：C2〜C12 の差分（`git diff bcd4494 7453a26`、work-log 除く）を一般的な開発の感覚で見る。コードは直さない
+- 読んだもの：05-spec.md、06-design.md、08-implementation-report.md、10-balance-review.md（A）、差分のうち src の本体コード・画面・CI・テストの新規ファイル（docs の設計書2本は規模のみ）
+- 出したもの：10-balance-review.md の B（B-11〜B-14）。全体の印象は「ちょうどよい（軽い寄り）」。指摘は小さなテストの置き方・重複の4件（いずれも優先度低、原則の範囲で直せる）。原則の変更の依頼の候補はなし
+
+## [reviewer] 手順9：コードとテストのレビュー、未テストの分岐
+- 開始の指示：run-002 の手順9。C1（bcd4494）は衝突の解き方（06 1-2）と develop にしかない機能が消えていないかだけ、C5〜C12 は仕様と原則に沿っているかを詳しく。承認済み3ファイルの消えた行を目で確かめ、チェックのスクリプトを origin/develop と 46e0e61 で実行。Q-A への見解。コードは直さない
+- モデル：opus（定義の既定は sonnet。モデルの振り分けの一覧の2：各 run の最初のレビュー）
+- 読んだもの：05-spec.md、06-design.md（第1版・第2版）、07-test-list.md、08-implementation-report.md、10-balance-review.md（冒頭）、log.md、approved-test-changes.txt、docs/framework/nestjs-prisma.md、チームの原則（01〜07、README、review-priority、workflow、knowledge）、work-log README とひな形 09。コード：C5〜C12 の差分（teachers・jobs・students・mail・notification、TeacherDetailPage、teacher/page.tsx、設計書2本）、C4 のテストの差分、C1 の差分（develop との行の差を機械で出して確かめた）
+- 出したもの：09-review.md（指摘2件：R-01 必須（原則5、通知の2つ目以降の失敗がログに残らない）、R-02 提案。未テスト分岐 11件：技術的 7件、業務的・迷う 4件。Q-A への見解）
+- 確かめ：`npx jest --coverage` 28ファイル・184件すべて成功（分岐 70.58%）。`check-tests-unchanged.py` は origin/develop・46e0e61 ともに「変更なし」。承認済み3ファイルの消えた行は承認した5行だけ
+- 差し戻し・質問：マネージャーへ。R-01 を implementer へ（直す範囲：teachers だけか students もそろえるか）。T-01〜T-05 を test-writer へ（T-06・T-07 は不要と考える）。T-08〜T-11 は人間へ（T-08 は Q-A と同じ。T-09 を同じ質問に入れることをすすめる）
+- 困ったこと：（1）C1 は大きく、改行コードだけの差（LoginPage など全行が変わって見える）が多いので、`--ignore-cr-at-eol` なしでは消えた行の確かめができなかった。「develop が足した行のうち C1 で消えた行」を機械で出すやり方は毎回使えるので、マージの run の確かめ方として残すとよい。（2）06 3-4 の「C1 のまま（空なら『未入力』）」が実際の画面（一覧は「—」）と違っていた。設計で「C1 のまま」と書くときに、画面の実物を確かめた範囲を書くと、こうした食い違いが早く見つかる
+
+## [マネージャー] レビュー（09）・やりすぎのレビュー（10 の B）の確認
+- モデル：reviewer は opus（振り分け2：run の最初のコードレビュー）、balance-reviewer は定義の既定
+- 09：必須 R-01（runNotifications が最初の失敗だけ投げ、2つ目以降の失敗がログに残らない。原則5）、提案 R-02。未テストの分岐：技術的 T-01〜T-05 → test-writer、T-06・T-07 は不要、業務的・迷う T-08〜T-11 → 人間に質問（Q-014〜Q-017）
+- 10 の B：B-11〜B-14（どれも原則の範囲）。B-11・B-12 はこの run で書いたテストの削除になり、テストを消さない決まり（CLAUDE.md 全員が守ること3）とチェックの基準 46e0e61 に当たるので、マネージャーが見送りとした。B-13・B-14 は implementer に渡し、採るかを決めてもらう（1回だけ）
+- 判断：R-01 は teachers と students の同じ形（runNotifications）の両方をそろえる（技術的で同じ直し。原則4・5）
+- 差し戻し：R-01 → implementer（レビューの必須の指摘の経路：1回目）。T-01〜T-05 → test-writer（未テストの分岐の経路：1回目）
+- 質問：Q-014〜Q-017 を窓口に送る。回答を待つ間に、技術的な差し戻しを先に進める（業務の判断に関わらないため）
+- 次にやること：implementer（R-01・R-02・B-13・B-14）→ test-writer（T-01〜T-05）→ runner → reviewer（2回目、定義の既定）。Q-014〜Q-017 の回答で変更が要れば implementer・test-writer に渡す
