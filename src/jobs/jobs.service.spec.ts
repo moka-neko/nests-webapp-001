@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { TeacherApplicationStatus } from '@prisma/client';
 import { LineService } from '../line/line.service';
@@ -276,5 +277,88 @@ describe('JobsService', () => {
       ).rejects.toThrow(/送信失敗/);
       expect(prismaMock.weeklyInterviewReminder.upsert).not.toHaveBeenCalled();
     });
+  });
+
+  describe('メールの送り先が0人の場合（SPEC-021、SPEC-006）', () => {
+    const applicant = {
+      id: 'a',
+      nameKanji: '山田 太郎',
+      status: TeacherApplicationStatus.PENDING,
+      interviewCandidateDates: ['2026-10-20'],
+      interviewScheduledAt: null,
+    };
+    let errorSpy: jest.SpyInstance;
+
+    // 送り先が0人になる設定：OPERATOR_NOTIFICATION_EMAILS がない／区切りだけ、かつ管理者が0人
+    const noRecipientSetups = [
+      ['設定がなく管理者もいない', undefined],
+      ['設定が区切りだけで管理者もいない', ' , '],
+    ] as const;
+
+    beforeEach(() => {
+      errorSpy = jest.spyOn(Logger.prototype, 'error').mockImplementation();
+      prismaMock.adminUser.findMany.mockResolvedValue([]);
+      prismaMock.weeklyInterviewReminder.findUnique.mockResolvedValue(null);
+      prismaMock.weeklyInterviewReminder.upsert.mockResolvedValue({});
+      prismaMock.teacherApplication.findMany.mockResolvedValue([applicant]);
+    });
+
+    afterEach(() => {
+      errorSpy.mockRestore();
+      lineServiceMock.pushMessageToGroup.mockReset();
+      lineServiceMock.pushMessageToGroup.mockResolvedValue(undefined);
+      mailServiceMock.sendMail.mockReset();
+      mailServiceMock.sendMail.mockResolvedValue(undefined);
+    });
+
+    const setOperatorEmails = (value: string | undefined) => {
+      if (value === undefined) {
+        delete process.env.OPERATOR_NOTIFICATION_EMAILS;
+      } else {
+        process.env.OPERATOR_NOTIFICATION_EMAILS = value;
+      }
+    };
+
+    it.each(noRecipientSetups)(
+      '%s場合、運営LINEが送れても、メールは送れなかった扱いでエラーのログが残る',
+      async (_label, emails) => {
+        setOperatorEmails(emails);
+
+        await service.sendWeeklyInterviewReminder({ now });
+
+        expect(errorSpy).toHaveBeenCalled();
+      },
+    );
+
+    it.each(noRecipientSetups)(
+      '%s場合、運営LINEが送れていれば、今週は送ったと記録する',
+      async (_label, emails) => {
+        setOperatorEmails(emails);
+
+        const result = await service.sendWeeklyInterviewReminder({ now });
+
+        expect(result.notified).toBe(true);
+        expect(prismaMock.weeklyInterviewReminder.upsert).toHaveBeenCalledTimes(
+          1,
+        );
+      },
+    );
+
+    it.each(noRecipientSetups)(
+      '%s場合、運営LINEも失敗したら、エラーになり、記録しない',
+      async (_label, emails) => {
+        setOperatorEmails(emails);
+        lineServiceMock.pushMessageToGroup.mockRejectedValueOnce(
+          new Error('LINE 送信失敗'),
+        );
+
+        await expect(
+          service.sendWeeklyInterviewReminder({ now }),
+        ).rejects.toThrow();
+        expect(
+          prismaMock.weeklyInterviewReminder.upsert,
+        ).not.toHaveBeenCalled();
+      },
+    );
   });
 });

@@ -1056,4 +1056,220 @@ describe('TeachersService', () => {
       expect(loggedValues()).toContain(lineError);
     });
   });
+
+  describe('確定面接日時が今より過去の場合の面接の案内（SPEC-020）', () => {
+    // 今の時刻は固定する（Date だけを偽の時計にする）。2026-12-09 12:00 JST
+    const now = new Date('2026-12-09T03:00:00.000Z');
+    const at = (offsetMs: number) => new Date(now.getTime() + offsetMs);
+    const DAY = 24 * 60 * 60 * 1000;
+    const meetingUrl = 'https://meet.google.com/abc-defg-hij';
+
+    const withScheduledAt = (interviewScheduledAt: Date | null) => ({
+      ...mockTeacher,
+      interviewScheduledAt,
+      lineUserId: 'U-teacher',
+    });
+
+    const notificationMocks = {
+      applicantLine: lineServiceMock.pushMessage,
+      groupLine: lineServiceMock.pushMessageToGroup,
+      invitationMail: mailServiceMock.sendTeacherInterviewInvitation,
+      meetingUrlMail: mailServiceMock.sendTeacherMeetingUrlNotification,
+    };
+
+    /** 通知のモックのうち、1回でも呼ばれたものの名前 */
+    const calledNotifications = () =>
+      Object.entries(notificationMocks)
+        .filter(([, mock]) => mock.mock.calls.length > 0)
+        .map(([name]) => name);
+
+    const arrange = (interviewScheduledAt: Date | null) => {
+      const record = withScheduledAt(interviewScheduledAt);
+      prismaMock.teacherApplication.findUnique.mockResolvedValue(record);
+      prismaMock.teacherApplication.update.mockImplementation(
+        ({ data }: { data: object }) => Promise.resolve({ ...record, ...data }),
+      );
+      googleMeetServiceMock.isConfigured.mockReturnValue(true);
+      googleMeetServiceMock.createOrUpdateMeeting.mockResolvedValue({
+        eventId: 'event-1',
+        meetingUrl,
+      });
+    };
+
+    beforeEach(() => {
+      jest.useFakeTimers({
+        now,
+        doNotFake: [
+          'nextTick',
+          'setImmediate',
+          'clearImmediate',
+          'setTimeout',
+          'clearTimeout',
+          'setInterval',
+          'clearInterval',
+          'queueMicrotask',
+          'hrtime',
+          'performance',
+          'requestAnimationFrame',
+          'cancelAnimationFrame',
+          'requestIdleCallback',
+          'cancelIdleCallback',
+        ],
+      });
+    });
+
+    afterEach(() => {
+      jest.useRealTimers();
+      restoreNotificationMocks();
+    });
+
+    describe('面接URLを手入力する（PATCH …/meeting-url）', () => {
+      it('確定面接日時が今より過去の場合、BadRequestException になる', async () => {
+        arrange(at(-DAY));
+
+        await expect(
+          service.updateMeetingUrl('teacher-uuid-1', { meetingUrl }),
+        ).rejects.toThrow(BadRequestException);
+      });
+
+      it('確定面接日時が今より過去の場合、通知を1つも送らない', async () => {
+        arrange(at(-DAY));
+
+        await service
+          .updateMeetingUrl('teacher-uuid-1', { meetingUrl })
+          .catch(() => undefined);
+
+        expect(calledNotifications()).toEqual([]);
+      });
+
+      it('確定面接日時が今より過去の場合、面接URLを保存しない', async () => {
+        arrange(at(-DAY));
+
+        await service
+          .updateMeetingUrl('teacher-uuid-1', { meetingUrl })
+          .catch(() => undefined);
+
+        expect(prismaMock.teacherApplication.update).not.toHaveBeenCalled();
+      });
+
+      it('確定面接日時が今より1秒前の場合、BadRequestException になる', async () => {
+        arrange(at(-1000));
+
+        await expect(
+          service.updateMeetingUrl('teacher-uuid-1', { meetingUrl }),
+        ).rejects.toThrow(BadRequestException);
+      });
+
+      it('確定面接日時が今より1秒先の場合、エラーにならず、日時とURLのメールを送る', async () => {
+        arrange(at(1000));
+
+        await expect(
+          service.updateMeetingUrl('teacher-uuid-1', { meetingUrl }),
+        ).resolves.toMatchObject({ meetingUrl });
+
+        expect(
+          mailServiceMock.sendTeacherInterviewInvitation,
+        ).toHaveBeenCalledWith(
+          'yamada@example.com',
+          '山田 太郎',
+          at(1000),
+          meetingUrl,
+        );
+      });
+
+      it('確定面接日時がない場合、エラーにならず、URLだけのメールを送る（SPEC-005のまま）', async () => {
+        arrange(null);
+
+        await expect(
+          service.updateMeetingUrl('teacher-uuid-1', { meetingUrl }),
+        ).resolves.toMatchObject({ meetingUrl });
+
+        expect(calledNotifications()).toEqual(
+          expect.arrayContaining(['meetingUrlMail']),
+        );
+        expect(
+          mailServiceMock.sendTeacherInterviewInvitation,
+        ).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('面接URLを発行する（POST …/meeting）', () => {
+      const dtos = [
+        ['URLを手入力する', { meetingUrl }],
+        ['Google Meet で発行する', {}],
+      ] as const;
+
+      it.each(dtos)(
+        '%s場合でも、確定面接日時が今より過去なら BadRequestException になる',
+        async (_label, dto) => {
+          arrange(at(-DAY));
+
+          await expect(
+            service.issueMeeting('teacher-uuid-1', dto),
+          ).rejects.toThrow(BadRequestException);
+        },
+      );
+
+      it.each(dtos)(
+        '%s場合でも、確定面接日時が今より過去なら通知を1つも送らない',
+        async (_label, dto) => {
+          arrange(at(-DAY));
+
+          await service
+            .issueMeeting('teacher-uuid-1', dto)
+            .catch(() => undefined);
+
+          expect(calledNotifications()).toEqual([]);
+        },
+      );
+
+      it.each(dtos)(
+        '%s場合でも、確定面接日時が今より過去なら面接URLを保存しない',
+        async (_label, dto) => {
+          arrange(at(-DAY));
+
+          await service
+            .issueMeeting('teacher-uuid-1', dto)
+            .catch(() => undefined);
+
+          expect(prismaMock.teacherApplication.update).not.toHaveBeenCalled();
+        },
+      );
+
+      it('Google Meet で発行する場合、確定面接日時が今より過去なら Google の予定を作らない', async () => {
+        arrange(at(-DAY));
+
+        await service.issueMeeting('teacher-uuid-1', {}).catch(() => undefined);
+
+        expect(
+          googleMeetServiceMock.createOrUpdateMeeting,
+        ).not.toHaveBeenCalled();
+      });
+
+      it('確定面接日時が今より1秒前の場合、BadRequestException になる', async () => {
+        arrange(at(-1000));
+
+        await expect(
+          service.issueMeeting('teacher-uuid-1', { meetingUrl }),
+        ).rejects.toThrow(BadRequestException);
+      });
+
+      it('確定面接日時が今より1秒先の場合、エラーにならず、日時とURLのメールを送る', async () => {
+        arrange(at(1000));
+
+        await expect(
+          service.issueMeeting('teacher-uuid-1', { meetingUrl }),
+        ).resolves.toMatchObject({ meetingUrl });
+
+        expect(
+          mailServiceMock.sendTeacherInterviewInvitation,
+        ).toHaveBeenCalledWith(
+          'yamada@example.com',
+          '山田 太郎',
+          at(1000),
+          meetingUrl,
+        );
+      });
+    });
+  });
 });
