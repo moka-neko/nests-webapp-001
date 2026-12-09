@@ -28,6 +28,7 @@ export default function TeacherApplyPage() {
     nameKatakana: '',
     age: '',
     workLocation: '',
+    resumeUrl: '',
     questions: '',
   });
   const [resume, setResume] = useState({
@@ -118,6 +119,11 @@ export default function TeacherApplyPage() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!agreed) return;
+    const resumeUrl = form.resumeUrl.trim();
+    if (resumeUrl && !isHttpUrl(resumeUrl)) {
+      setErrors({ resumeUrl: 'http または https の URL を入力してください' });
+      return;
+    }
     setLoading(true);
     setErrors({});
     setFormError('');
@@ -136,6 +142,7 @@ export default function TeacherApplyPage() {
             nameKatakana: form.nameKatakana,
             age: Number(form.age),
             workLocation: form.workLocation,
+            resumeUrl: resumeUrl || undefined,
             questions: form.questions || undefined,
             resume: buildResumePayload(photoUrl),
             interviewCandidateDates:
@@ -358,6 +365,24 @@ export default function TeacherApplyPage() {
               />
             </div>
           ))}
+          <div>
+            <label className="mb-1 block text-sm font-medium">
+              履歴書 URL（任意）
+            </label>
+            <input
+              type="url"
+              value={form.resumeUrl}
+              onChange={(e) => setForm({ ...form, resumeUrl: e.target.value })}
+              placeholder="https://example.com/resume.pdf"
+              className="w-full rounded border border-slate-300 px-3 py-2"
+            />
+            <p className="mt-1 text-xs text-slate-500">
+              履歴書を公開しているページがある場合は、URL を入力してください。
+            </p>
+            {errors.resumeUrl && (
+              <p className="mt-1 text-sm text-red-600">{errors.resumeUrl}</p>
+            )}
+          </div>
         </section>
 
         <section className="space-y-4">
@@ -514,4 +539,13 @@ function HistorySection({
       </button>
     </div>
   );
+}
+
+function isHttpUrl(value: string): boolean {
+  try {
+    const url = new URL(value);
+    return url.protocol === 'http:' || url.protocol === 'https:';
+  } catch {
+    return false;
+  }
 }
