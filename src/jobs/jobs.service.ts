@@ -69,14 +69,19 @@ export class JobsService {
     const message = buildWeeklyInterviewReminderMessage(scheduleUrl);
     const mailRecipients = await this.resolveOperatorEmails();
 
-    // 片方が失敗してももう片方は送る。1つでも送れたら「今週は送った」と記録する
+    // 片方が失敗してももう片方は送る。1つでも送れたら「今週は送った」と記録する。
+    // メールの送り先が0人のときは、メールは送れなかったものとして数える（SPEC-021）
+    const mailSending =
+      mailRecipients.length === 0
+        ? Promise.reject(new Error('No operator mail recipients'))
+        : this.mailService.sendMail(
+            mailRecipients,
+            MAIL_SUBJECTS.weeklyInterviewReminder,
+            message,
+          );
     const results = await Promise.allSettled([
       this.lineService.pushMessageToGroup(message),
-      this.mailService.sendMail(
-        mailRecipients,
-        MAIL_SUBJECTS.weeklyInterviewReminder,
-        message,
-      ),
+      mailSending,
     ]);
     const failures = results.filter(
       (result): result is PromiseRejectedResult => result.status === 'rejected',

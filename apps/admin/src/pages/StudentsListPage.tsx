@@ -75,7 +75,7 @@ export function StudentsListPage() {
                   <td className="px-4 py-3 whitespace-nowrap">
                     {s.desiredLessonsPerWeek
                       ? `週${s.desiredLessonsPerWeek}回`
-                      : '—'}
+                      : '未入力'}
                   </td>
                 </tr>
               ))}

@@ -143,7 +143,9 @@ export function StudentEditPage() {
             }
             className="w-full rounded border border-slate-300 px-3 py-2"
           >
-            <option value="">未入力</option>
+            <option value="" disabled={Boolean(data.desiredLessonsPerWeek)}>
+              未入力
+            </option>
             {[1, 2, 3, 4, 5, 6, 7].map((n) => (
               <option key={n} value={n}>
                 週{n}回

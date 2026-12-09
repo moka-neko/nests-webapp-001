@@ -615,7 +615,7 @@ x-api-key: <APPLICATION_API_KEY>
 | 国籍 | `nationality` |
 | 受講希望回数 | `desiredLessonsPerWeek` |
 
-受講希望回数は「週N回」と出す。空（以前の応募）は「—」。
+受講希望回数は「週N回」と出す。空（以前の応募）は「未入力」（編集画面と同じ）。
 
 行クリック → ADM-08（インライン編集またはモーダルでも可）
 
