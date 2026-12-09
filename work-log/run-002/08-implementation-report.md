@@ -302,3 +302,43 @@ SPEC-021 は新しい分岐を1つ足しただけで、メール失敗の数え�
 ### 本番に出したあとに確かめること
 
 なし。
+
+### 追記（SPEC-020・Q-018）
+
+コミット `5b8b6e8`（`src/teachers/teachers.service.ts`、`src/teachers/teachers.service.spec.ts`、`docs/detailed-design.md`）。人間の回答（Q-018〜Q-020、「おすすめで」）に沿った。
+
+#### 実装したもの
+
+| 仕様ID | 場所 | 内容 | 根拠 |
+| --- | --- | --- | --- |
+| Q-018 | `src/teachers/teachers.service.spec.ts` の最上位の `beforeEach`・`afterEach`（**既存のテストの変更。人間が承認済み、`approved-test-changes.txt` にある**） | `beforeEach` の先頭に `jest.useFakeTimers({ now: 2026-10-20T03:00:00Z, doNotFake: [Date 以外すべて] })`、`afterEach`（新規）に `jest.useRealTimers()` を追記。既存の行・期待値は変えていない（25行の追加だけ、消えた行なし）。SPEC-020 の describe の準備と同じやり方 | Q-018（1） |
+| SPEC-020 | `teachers.service.ts` `updateMeetingUrl` | `findOneOrFail` の結果の `interviewScheduledAt` を、**保存の前**に `assertScheduledAtNotPast` で確かめ、今より過去なら `BadRequestException`。確定面接日時がなければ何もしない（URL だけの案内は変わらない） | 05 SPEC-020、Q-020（1） |
+| SPEC-020 | 同 `issueMeeting` | `notify`（既定 true）が true のときだけ、**Google の予定を作る前・保存の前**に同じ確かめ。`notify: false` はエラーにしない | 05 SPEC-020、Q-019（1）、Q-020（1） |
+| SPEC-020 | 同 `assertScheduledAtNotPast`（新しい private メソッド） | `interviewScheduledAt.getTime() < Date.now()` のときだけエラー（ちょうど今は過去でない）。文言は「確定面接日時が過去になっています。日時を直してから面接URLを登録してください」 | 05 SPEC-020 |
+| SPEC-020 | `docs/detailed-design.md`（CRLF のまま） | API #13（PATCH …/meeting-url）と #14（POST …/meeting）のエラーの行に、400の条件を足した | 依頼 |
+
+#### 確かめ
+
+| 確かめ | 結果 |
+| --- | --- |
+| `npx jest` | 31スイート、**238件すべて成功**（SPEC-020 のテスト18件、Q-018 で時計を固定した既存の19件を含む） |
+| `npx tsc -p tsconfig.build.json --noEmit` | エラーなし |
+| `npx tsc --noEmit -p tsconfig.json`（`src/`・`test/` の行） | `auth.service.spec.ts(142)`・`dev-seed.service.spec.ts`（47、61、71、81、91）の既存の誤りだけ。増減なし |
+| `npx eslint`・`npx prettier --check`（`teachers.service.ts`・`teachers.service.spec.ts`） | 指摘なし |
+| `python3 scripts/check-tests-unchanged.py … 46e0e61`（bacfcd0・a392f52 でも） | 既存のテストの変更はありません（承認済みの `teachers.service.spec.ts` は除外） |
+| 管理画面でエラーの文が出ること | **画面では確かめていない**（DB・API の起動の用意がない。第3版と同じ）。コードで確かめた：`apps/admin/src/lib/api.ts` が API の応答の `message` をそのままエラーの文にし、`TeacherDetailPage.tsx` の `onError`（面接URLの登録 73行、発行 95行）が `setMeetingError(err.message)` で画面に出す。API のエラーは `BadRequestException` の文がそのまま `message` になる。画面の目視は reviewer か人間が確かめてほしい（面接日時が過去の応募で、面接URLを登録または発行する） |
+
+#### 将来のために足したもの
+
+なし。
+
+#### 推測した点（SPEC-020・Q-018）
+
+1. エラーの文言（上の1文）は私の案。05 に文言の指定はない。
+2. 時計の固定は 2026-10-20T03:00:00Z（12:00 JST）。既存のテストの確定面接日時（2026-10-21T05:00Z）より前であればよい。Q-018 の「2026-10-20」だけの指定のため時刻は私が決めた。
+3. `afterEach` は新しく足した（既存にはなかった）。`jest.useRealTimers()` を各テストの後に戻すため。SPEC-020 の describe の `afterEach` と二重になるが害はない（どちらも `useRealTimers`）。
+4. `updateMeetingUrl` では、確定面接日時が過去でも、確定面接日時がない場合と同じく `notify` の概念がないため（常に通知する）、常に確かめる。
+
+#### 本番に出したあとに確かめること
+
+なし。

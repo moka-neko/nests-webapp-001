@@ -238,3 +238,10 @@
 - Q-020 は第3版（bacfcd0）のテストで確かめ済みのため足していない
 - 差し戻し・質問：なし。期待値を決められないケースなし
 - 次にやること：implementer（Q-018 の時計の準備の追記と SPEC-020。過去の確認は notify=false の POST …/meeting では行わない）
+
+## [implementer] SPEC-020・Q-018 の実装（C. 実装）
+- 開始の指示：Q-018（承認済みの既存テストの変更）と SPEC-020 の実装。この run のテスト（46e0e61・fb7cff6・bacfcd0・a392f52）は変えない
+- 読んだもの：05-spec.md SPEC-020、04-questions.md Q-018〜Q-020、07-test-list.md 第3版と追記、08 第3版、approved-test-changes.txt、`teachers.service.ts`・`teachers.service.spec.ts`、`docs/detailed-design.md` API #13・#14、`TeacherDetailPage.tsx`・`api.ts`（エラーの出方）
+- 出したもの：コミット `5b8b6e8`（`teachers.service.ts`、`teachers.service.spec.ts`（Q-018 の準備の追記だけ）、`docs/detailed-design.md`）。08 に「追記（SPEC-020・Q-018）」
+- 確かめ：`npx jest` 238件すべて成功。tsc（build はエラーなし、テストの行は既存の誤りだけ）、eslint・prettier 指摘なし。`check-tests-unchanged.py` は変更なし。管理画面の目視はしていない（DB・API の起動の用意がない）。エラーの文が画面に出る流れはコードで確かめた
+- 差し戻し・質問：なし。推測した点4つは 08 に書いた（エラーの文言、固定する時刻、afterEach の追加、PATCH は常に確かめる）
