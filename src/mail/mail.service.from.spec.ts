@@ -32,7 +32,7 @@ describe('MailService 差出人の既定（SPEC-003）', () => {
   });
 
   it.each([['noreply@example.com'], ['apply-admin@tomodachi.example.jp']])(
-    'MAIL_FROMが未設定でMAIL_USERが%sの場合、差出人は「友達先生日本語会話教室応募管理 <MAIL_USER>」になる',
+    'MAIL_FROMが未設定でMAIL_USERが%sの場合、差出人は「友達先生日本語会話教室 <MAIL_USER>」になる',
     async (mailUser) => {
       process.env.MAIL_HOST = 'smtp.example.com';
       process.env.MAIL_USER = mailUser;
@@ -42,7 +42,7 @@ describe('MailService 差出人の既定（SPEC-003）', () => {
 
       expect(sendMailMock).toHaveBeenCalledTimes(1);
       expect(sendMailMock.mock.calls[0][0].from).toBe(
-        `友達先生日本語会話教室応募管理 <${mailUser}>`,
+        `友達先生日本語会話教室 <${mailUser}>`,
       );
     },
   );

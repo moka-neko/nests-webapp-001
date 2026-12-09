@@ -85,6 +85,18 @@ describe('MailService', () => {
       );
       expect(sendSpy.mock.calls[0][2]).toContain('ご応募ありがとうございます');
     });
+
+    it('受講希望回数を渡した場合、本文に「受講希望回数: 週3回」を含む（SPEC-010）', async () => {
+      process.env.MAIL_HOST = 'smtp.example.com';
+      process.env.MAIL_USER = 'noreply@example.com';
+      const sendSpy = jest.spyOn(service, 'sendMail').mockResolvedValue();
+
+      await service.sendStudentApplicationConfirmation('suzuki@example.com', 3);
+
+      expect(sendSpy).toHaveBeenCalledTimes(1);
+      expect(sendSpy.mock.calls[0][0]).toBe('suzuki@example.com');
+      expect(sendSpy.mock.calls[0][2]).toContain('受講希望回数: 週3回');
+    });
   });
 
   describe('sendTeacherApplicationConfirmation', () => {
@@ -174,6 +186,37 @@ describe('MailService', () => {
         MAIL_SUBJECTS.teacherRejected,
         expect.any(String),
       );
+    });
+  });
+
+  describe('sendMail の宛先が複数・0件の場合（SPEC-011）', () => {
+    beforeEach(() => {
+      process.env.MAIL_HOST = 'smtp.example.com';
+      process.env.MAIL_USER = 'noreply@example.com';
+    });
+
+    it('宛先が配列の場合、配列のすべてのアドレスへ送る', async () => {
+      await service.sendMail(
+        ['admin1@example.com', 'admin2@example.com'],
+        '件名',
+        '本文',
+      );
+
+      const addressed = sendMailMock.mock.calls
+        .flatMap(([mail]: [{ to: string }]) => mail.to.split(','))
+        .map((address: string) => address.trim());
+      expect(addressed.sort()).toEqual([
+        'admin1@example.com',
+        'admin2@example.com',
+      ]);
+    });
+
+    it('宛先が0件の配列の場合、送信せず、エラーにもならない', async () => {
+      await expect(
+        service.sendMail([], '件名', '本文'),
+      ).resolves.toBeUndefined();
+
+      expect(sendMailMock).not.toHaveBeenCalled();
     });
   });
 });

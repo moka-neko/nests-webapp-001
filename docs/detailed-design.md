@@ -40,7 +40,8 @@
 | 機能領域 | 説明 |
 |---------|------|
 | 先生応募管理 | 新規応募受付、選考ステータス管理、基本情報 CRUD |
-| 生徒応募管理 | 新規応募受付、基本情報 CRUD |
+| 生徒応募管理 | 新規応募受付（受講希望回数を含む）、基本情報 CRUD |
+| 面接日程調整 | 面接候補日の受付、確定面接日時、面接 URL の登録（Google Meet 発行・手入力）と応募者・運営への通知、管理画面「面接日程調整」、毎週月曜の運営向けリマインド |
 | LINE 連携 | LINE Login による応募者との userId 紐づけ |
 | 通知 | メール送信、LINE Messaging API（運営グループ・個別） |
 | Webhook | TimeRex 面接予約完了通知の受信と後続処理 |
@@ -234,12 +235,15 @@ erDiagram
         string nameKatakana
         int age
         string workLocation
-        string resumeUrl
+        string resumeUrl "nullable"
         string questions "nullable"
         enum status "PENDING|INTERVIEW|HIRED|REJECTED"
         string lineDisplayName "nullable"
         string lineUserId "nullable"
         string meetingUrl "nullable"
+        string meetingEventId "nullable"
+        string[] interviewCandidateDates
+        datetime interviewScheduledAt "nullable"
         datetime submittedAt
         datetime updatedAt
     }
@@ -250,9 +254,17 @@ erDiagram
         string name
         string phoneNumber
         string nationality
+        int desiredLessonsPerWeek "nullable"
         string questions "nullable"
         datetime submittedAt
         datetime updatedAt
+    }
+
+    WeeklyInterviewReminder {
+        string id PK "UUID"
+        string weekStart UK
+        int applicantCount
+        datetime sentAt
     }
 
     AdminUser {
@@ -279,12 +291,15 @@ erDiagram
 | `nameKatakana` | TEXT | NO | — | お名前（カタカナ） | Col 4 |
 | `age` | INTEGER | NO | — | 年齢 | Col 5 |
 | `workLocation` | TEXT | NO | — | 勤務希望場所 | Col 6 |
-| `resumeUrl` | TEXT | NO | — | 履歴書 URL | Col 8 |
+| `resumeUrl` | TEXT | YES | — | 履歴書 URL（任意。フォームに直接入力した履歴書がある場合などは空） | Col 8 |
 | `questions` | TEXT | YES | — | 質問事項 | Col 7 |
 | `status` | TEXT (enum) | NO | `PENDING` | 選考ステータス | Col 9 |
 | `lineDisplayName` | TEXT | YES | — | LINE 表示名 | Col 10 |
 | `lineUserId` | TEXT | YES | — | LINE userId | Col 11 |
-| `meetingUrl` | TEXT | YES | — | 面接 URL | —（TimeRex 連携で追加） |
+| `meetingUrl` | TEXT | YES | — | 面接 URL（手入力・TimeRex・Google Meet の発行のどれかで入る） | —（TimeRex 連携で追加） |
+| `meetingEventId` | TEXT | YES | — | Google カレンダーの予定 ID（Google Meet を発行したとき） | — |
+| `interviewCandidateDates` | TEXT[] | NO | `[]` | 応募時に選んだ面接候補日（`YYYY-MM-DD`） | — |
+| `interviewScheduledAt` | DATETIME | YES | — | 運営が確定した面接日時 | — |
 | `submittedAt` | DATETIME | NO | now() | 応募日時 | Col 1 |
 | `updatedAt` | DATETIME | NO | auto | 最終更新日時 | — |
 
@@ -308,6 +323,7 @@ Google フォーム「生徒募集」に対応する（旧 GAS には未実装�
 | `name` | TEXT | NO | — | 氏名 |
 | `phoneNumber` | TEXT | NO | — | 電話番号 |
 | `nationality` | TEXT | NO | — | 国籍 |
+| `desiredLessonsPerWeek` | INTEGER | YES | — | 受講希望回数（週あたり、1〜7）。応募時は必須（API で確かめる）。以前の応募は空（管理画面で「未入力」と出し、あとから入れられる） |
 | `questions` | TEXT | YES | — | 質問・相談内容 |
 | `submittedAt` | DATETIME | NO | now() | 応募日時 |
 | `updatedAt` | DATETIME | NO | auto | 最終更新日時 |
@@ -339,6 +355,17 @@ Google フォーム「生徒募集」に対応する（旧 GAS には未実装�
 
 初期管理者は起動時に `ADMIN_EMAIL` / `ADMIN_PASSWORD` 環境変数から自動作成される（`AdminService.onModuleInit`）。
 
+### 4.6 テーブル定義: WeeklyInterviewReminder
+
+毎週月曜の面接日程リマインド（API #17）を、同じ週に二重に送らないための送信記録。
+
+| カラム | 型 | NULL | デフォルト | 説明 |
+|--------|-----|------|-----------|------|
+| `id` | TEXT (UUID) | NO | uuid() | 主キー |
+| `weekStart` | TEXT | NO | — | 対象週の月曜（`YYYY-MM-DD`、日本時間）。ユニーク |
+| `applicantCount` | INTEGER | NO | — | 送ったときの対象の人数（確定面接日時がない応募者だけ） |
+| `sentAt` | DATETIME | NO | now() | 送った日時（`force=true` で再送すると上書き） |
+
 ---
 
 ## 5. API 詳細仕様
@@ -361,6 +388,8 @@ Google フォーム「生徒募集」に対応する（旧 GAS には未実装�
 | `POST /students/applications` | 任意 API キー | 同上 |
 | `GET/PUT/PATCH/DELETE /teachers/*`（POST 除く） | JWT Bearer | 管理者ログイン必須 |
 | `GET/PUT/DELETE /students/*`（POST 除く） | JWT Bearer | 同上 |
+| `GET /teachers/applications/interview-candidate-dates` | なし（`@Public()`） | 応募フォームに出す面接候補日の期間 |
+| `POST /jobs/weekly-interview-reminder` | `x-cron-secret`（`@Public()` ＋ `CRON_SECRET`） | 定期実行（EventBridge Scheduler など）から呼ぶ。未設定時は拒否 |
 | `GET /auth/line/*` | なし（`@Public()`） | 応募者向け LINE Login |
 | `POST /webhooks/timerex` | 任意 Webhook シークレット | `TIMEREX_WEBHOOK_SECRET` 設定時は `x-webhook-secret` 必須 |
 | `POST /admin/login` | なし（`@Public()`） | 管理者ログイン |
@@ -388,8 +417,10 @@ Google フォーム「生徒募集」に対応する（旧 GAS には未実装�
 | `nameKatakana` | string | ✅ | `@IsNotEmpty()` | お名前（カタカナ） |
 | `age` | number | ✅ | `@IsInt()`, 18〜80 | 年齢 |
 | `workLocation` | string | ✅ | `@IsNotEmpty()` | 勤務希望場所 |
-| `resumeUrl` | string | ✅ | `@IsUrl()` | 履歴書 URL |
+| `resumeUrl` | string | — | `@IsOptional()`, `@IsUrl()` | 履歴書 URL（任意） |
+| `resume` | object | — | `@IsOptional()`, `@ValidateNested()` | 履歴書のフォーム入力（任意。公開サイトの応募フォームの「履歴書」欄） |
 | `questions` | string | — | `@IsOptional()` | 質問事項 |
+| `interviewCandidateDates` | string[] | — | `@IsOptional()` | 面接候補日（`YYYY-MM-DD`）。`GET /api/v1/teachers/applications/interview-candidate-dates` の期間内だけ。期間外は 400 |
 
 #### レスポンス
 
@@ -464,6 +495,7 @@ Google フォーム「生徒募集」に対応する（旧 GAS には未実装�
 | `name` | string | ✅ | `@IsNotEmpty()` | 氏名 |
 | `phoneNumber` | string | ✅ | `@IsNotEmpty()` | 電話番号 |
 | `nationality` | string | ✅ | `@IsNotEmpty()` | 国籍 |
+| `desiredLessonsPerWeek` | number | ✅ | `@IsInt()`, 1〜7 | 受講希望回数（週あたり） |
 | `questions` | string | — | `@IsOptional()` | 質問・相談内容 |
 
 #### レスポンス
@@ -475,8 +507,8 @@ Google フォーム「生徒募集」に対応する（旧 GAS には未実装�
 
 1. リクエストをバリデーション
 2. `StudentApplication` レコードを作成
-3. 運営グループへ LINE 通知を送信（テンプレートは新規定義が必要）
-4. 応募者へ確認メールを送信
+3. 運営グループへ LINE 通知を送信（テンプレートは新規定義が必要。受講希望回数を載せる）
+4. 応募者へ確認メールを送信（本文に「受講希望回数: 週N回」を載せる。値がなければこの行は出さない）
 
 ---
 
@@ -642,8 +674,10 @@ sequenceDiagram
 | `nameKatakana` | string | ✅ | お名前（カタカナ） |
 | `age` | number | ✅ | 年齢（18〜80） |
 | `workLocation` | string | ✅ | 勤務希望場所 |
-| `resumeUrl` | string | ✅ | 履歴書 URL |
+| `resumeUrl` | string | — | 履歴書 URL（任意） |
 | `questions` | string | — | 質問事項 |
+| `interviewCandidateDates` | string[] | — | 面接候補日（`YYYY-MM-DD`）。運営側の日程調整では応募時の表示期間外も指定できる |
+| `interviewScheduledAt` | string \| null | — | 確定面接日時（ISO8601）。`null` でクリアする |
 
 ---
 
@@ -684,6 +718,7 @@ sequenceDiagram
 | `name` | string | ✅ | 氏名 |
 | `phoneNumber` | string | ✅ | 電話番号 |
 | `nationality` | string | ✅ | 国籍 |
+| `desiredLessonsPerWeek` | number | — | 受講希望回数（週あたり、1〜7）。以前の応募（空）にあとから入れられる |
 | `questions` | string | — | 質問・相談内容 |
 
 ---
@@ -698,6 +733,112 @@ sequenceDiagram
 #### レスポンス
 
 - 成功: HTTP `204 No Content`（ボディなし）
+
+---
+
+### API #13: 面接 URL の登録（手入力）
+
+| 項目 | 内容 |
+|------|------|
+| メソッド / URL | `PATCH /api/v1/teachers/applications/{id}/meeting-url` |
+| 実装状況 | ✅ 完了（JWT 必須） |
+
+#### リクエストボディ（UpdateTeacherMeetingUrlDto）
+
+| フィールド | 型 | 必須 | バリデーション | 説明 |
+|-----------|-----|------|---------------|------|
+| `meetingUrl` | string | ✅ | `@IsUrl({ require_protocol: true })`, 2000文字まで | 面接 URL（http/https） |
+
+#### レスポンス
+
+- 成功: HTTP `200 OK`、ボディ: 更新後の `TeacherApplicationResponseDto`
+- エラー: `400`（確定面接日時が保存されていて、それが今より過去のとき（ちょうど今は過去でない）。何も変えず、通知も送らない。URL の形が不正のときも `400`）、`404`（応募がない）、`401`
+
+#### 処理フロー
+
+1. `meetingUrl` だけを保存する（`meetingEventId` は変えない）
+2. 応募者と運営へ通知する。**どの案内を送るかは確定面接日時（`interviewScheduledAt`）の有無でサーバーが決める**
+
+   | 確定面接日時 | 応募者への案内 | 運営グループ LINE |
+   |-------------|---------------|-----------------|
+   | あり | 「【面接日程のご案内】」（日時＋URL）のメール、LINE 連携済みなら LINE | 「【面接URL発行】」 |
+   | なし | 「【面接URLのご案内】」（URL だけ）のメール、LINE 連携済みなら LINE | 「【面接URL登録】」 |
+
+3. 通知（メール・応募者 LINE・運営 LINE）は独立して送る。どれかが失敗しても残りは送り、失敗はログに残す。API は `200` を返す
+
+画面（ADM-05）の登録欄は1つで、手入力はいつもこの API を呼ぶ。
+
+---
+
+### API #14: 面接 URL の発行（Google Meet）と通知
+
+| 項目 | 内容 |
+|------|------|
+| メソッド / URL | `POST /api/v1/teachers/applications/{id}/meeting` |
+| 実装状況 | ✅ 完了（JWT 必須。Google 連携は `GOOGLE_*` の設定が要る） |
+
+#### リクエストボディ（IssueMeetingDto）
+
+| フィールド | 型 | 必須 | 説明 |
+|-----------|-----|------|------|
+| `meetingUrl` | string | — | 手入力の URL。省略時は Google カレンダーに予定を作って Google Meet の URL を発行する（画面からは使わない。手入力は API #13） |
+| `notify` | boolean | — | 通知するか（既定 `true`） |
+
+#### レスポンス
+
+- 成功: HTTP `200 OK`、ボディ: 更新後の `TeacherApplicationResponseDto`
+- エラー: `400`（確定面接日時が未設定、`notify` が true（既定）で確定面接日時が今より過去（ちょうど今は過去でない。何も変えず、Google の予定も作らない。`notify: false` のときは過去でもエラーにしない）、Google 連携が未設定で URL もない、発行の失敗）、`404`、`401`
+
+#### 処理フロー
+
+1. 確定面接日時が保存されていることを確かめる（なければ `400`。確定面接日時がないときは API #13 で URL を手入力する）
+2. Google Meet の URL を発行し（発行済みなら同じ予定の日時を更新）、`meetingUrl`・`meetingEventId` を保存する
+3. API #13 の「確定面接日時あり」と同じ案内（日時＋URL。応募者のメール・LINE、運営グループ LINE）を送る。通知の失敗の扱いも同じ
+
+---
+
+### API #15: 面接日程調整の一覧
+
+| 項目 | 内容 |
+|------|------|
+| メソッド / URL | `GET /api/v1/teachers/applications/weekly-interviews?week=YYYY-MM-DD` |
+| 実装状況 | ✅ 完了（JWT 必須） |
+
+- `week`: 対象週に含まれる日付（任意。省略時は今日、日本時間）。形が違うと `400`
+- レスポンス: `200`、`{ weekStart, weekEnd, applications }`。`applications` は、その週（月曜〜日曜）に面接候補日がある選考中（未選考・面接実施）の応募者を、候補日の早い順に並べたもの（`TeacherApplicationResponseDto` に `earliestCandidateDate` を足した形）。確定面接日時がある応募者も含む（画面は確定面接日時と面接 URL の有無を列に出す）
+
+---
+
+### API #16: 面接候補日の選択期間
+
+| 項目 | 内容 |
+|------|------|
+| メソッド / URL | `GET /api/v1/teachers/applications/interview-candidate-dates` |
+| 実装状況 | ✅ 完了（認証なし） |
+
+- 応募フォームで選べる面接候補日を返す。入力日（日本時間）の14日後以降で最初の月曜から日曜までの7日間
+
+---
+
+### API #17: 面接日程リマインド（毎週月曜）
+
+| 項目 | 内容 |
+|------|------|
+| メソッド / URL | `POST /api/v1/jobs/weekly-interview-reminder?force=true` |
+| 認証 | ヘッダー `x-cron-secret`（`CRON_SECRET`）。誤りは `401` |
+| 起動 | EventBridge Scheduler（検証環境まで。毎週月曜 09:00 Asia/Tokyo）。本番の起動の仕組みは未実装 |
+
+#### レスポンス（WeeklyInterviewReminderResponseDto）
+
+`{ weekStart, weekEnd, notified, alreadySent, applicantCount, mailRecipientCount, scheduleUrl }`
+
+#### 処理フロー
+
+1. 日本時間の今週の `WeeklyInterviewReminder` があれば、`force=true` でない限り送らない（`alreadySent: true`）
+2. 対象の応募者：ステータスが未選考・面接実施で、今週に面接候補日があり、**確定面接日時がない**応募者。0人なら送らず、記録もしない
+3. 運営グループ LINE とメールへ、「今週の面接日程を日曜日までに編集をお願いいたします。」と、管理画面「面接日程調整」ページの URL（1つ）を送る
+   - メールの送り先：`OPERATOR_NOTIFICATION_EMAILS`。未設定のときは管理者全員（追加した管理者を含む）
+4. LINE とメールは両方送ろうとする。片方が失敗してももう片方は送り、失敗はログに残す。**1つでも送れたら**今週の送信を記録して `200`（`notified: true`）。両方失敗したときは記録せず `500`（EventBridge が再試行する）。送れなかった方は `force=true` で手で再送する
 
 ---
 
@@ -990,8 +1131,8 @@ sequenceDiagram
 
 | 種別 | 送信先 | トリガー |
 |------|--------|---------|
-| 運営グループ通知 | `LINE_GROUP_ID` | 先生応募受付、生徒応募受付、面接予約完了 |
-| 個別通知 | 応募者の `lineUserId` | 採用 / 不採用、面接 URL 通知 |
+| 運営グループ通知 | `LINE_GROUP_ID` | 先生応募受付、生徒応募受付、面接予約完了、面接 URL の登録・発行、毎週月曜の面接日程リマインド |
+| 個別通知 | 応募者の `lineUserId` | 採用 / 不採用、面接 URL 通知（確定面接日時があれば日時つき） |
 
 #### メッセージペイロード例
 
@@ -1113,6 +1254,9 @@ stateDiagram-v2
 | `ADMIN_NAME` | 初期管理者表示名 | `管理者` |
 | `APPLICATION_API_KEY` | 応募 POST 用 API キー（任意） | `***` |
 | `TIMEREX_WEBHOOK_SECRET` | Webhook 検証シークレット（任意） | `***` |
+| `CRON_SECRET` | 定期実行 API の `x-cron-secret`（未設定時は拒否） | `***` |
+| `ADMIN_APP_BASE_URL` | 月曜リマインドに載せる管理画面「面接日程調整」ページ URL のベース（未設定時は `http://localhost:5173`） | `https://admin.example.com` |
+| `OPERATOR_NOTIFICATION_EMAILS` | 月曜リマインドのメール送信先（カンマ区切り。未設定時は管理者全員） | `ops@example.com` |
 | `CORS_ORIGINS` | 許可 CORS オリジン（カンマ区切り） | `https://admin.example.com` |
 
 ### 8.2 外部連携（本番）
@@ -1127,6 +1271,10 @@ stateDiagram-v2
 | `LINE_REDIRECT_URI` | OAuth コールバック URL | `https://api.example.com/api/v1/auth/line/callback` |
 | `LINE_OA_BASIC_ID` | 公式アカウントのベーシック ID | `@xxxx` |
 | `LINE_ADD_FRIEND_URL` | 友だち追加の完全 URL（優先） | `https://lin.ee/xxxx` |
+| `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` / `GOOGLE_REFRESH_TOKEN` | Google Meet の発行（Google カレンダー API）。未設定時は発行できず、面接 URL は手入力で登録する（`docs/google-meet-setup.md`） | `***` |
+| `GOOGLE_CALENDAR_ID` | 予定を作るカレンダー（未設定時は `primary`） | `primary` |
+| `GOOGLE_SEND_CALENDAR_INVITES` | `true` で Google からも応募者へカレンダー招待を送る（既定は送らない） | `false` |
+| `INTERVIEW_DURATION_MINUTES` | 面接の所要時間（分、未設定時は 30） | `30` |
 
 ### 8.3 メール関連（本番）
 
@@ -1136,7 +1284,7 @@ stateDiagram-v2
 | `MAIL_PORT` | SMTP ポート | `587` |
 | `MAIL_USER` | 送信元アカウント | `noreply@example.com` |
 | `MAIL_PASSWORD` | SMTP パスワード / アプリパスワード | `***` |
-| `MAIL_FROM` | From ヘッダー | `友達先生日本語会話教室応募管理 <noreply@example.com>` |
+| `MAIL_FROM` | From ヘッダー | `友達先生日本語会話教室 <noreply@example.com>` |
 | `PUBLIC_SITE_URL` | 公開サイトのオリジン（確認メールの LINE 登録リンク） | `https://www.example.com` |
 
 ### 8.4 開発環境

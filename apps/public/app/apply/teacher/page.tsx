@@ -1,11 +1,11 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { apiFetch, uploadTeacherPhoto } from '@/lib/api';
 import { saveTeacherResult } from '@/lib/teacher-storage';
-import type { TeacherApplication } from '@/lib/types';
+import type { InterviewCandidateWindow, TeacherApplication } from '@/lib/types';
 
 interface HistoryRow {
   yearMonth: string;
@@ -28,6 +28,7 @@ export default function TeacherApplyPage() {
     nameKatakana: '',
     age: '',
     workLocation: '',
+    resumeUrl: '',
     questions: '',
   });
   const [resume, setResume] = useState({
@@ -94,9 +95,35 @@ export default function TeacherApplyPage() {
     return Object.keys(payload).length ? payload : undefined;
   };
 
+  const [candidateWindow, setCandidateWindow] =
+    useState<InterviewCandidateWindow | null>(null);
+  const [selectedDates, setSelectedDates] = useState<string[]>([]);
+  const [datesError, setDatesError] = useState('');
+
+  useEffect(() => {
+    let active = true;
+    apiFetch<InterviewCandidateWindow>(
+      '/api/v1/teachers/applications/interview-candidate-dates',
+    )
+      .then((window) => {
+        if (active) setCandidateWindow(window);
+      })
+      .catch(() => {
+        if (active) setDatesError('面接候補日を読み込めませんでした');
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!agreed) return;
+    const resumeUrl = form.resumeUrl.trim();
+    if (resumeUrl && !isHttpUrl(resumeUrl)) {
+      setErrors({ resumeUrl: 'http または https の URL を入力してください' });
+      return;
+    }
     setLoading(true);
     setErrors({});
     setFormError('');
@@ -115,8 +142,11 @@ export default function TeacherApplyPage() {
             nameKatakana: form.nameKatakana,
             age: Number(form.age),
             workLocation: form.workLocation,
+            resumeUrl: resumeUrl || undefined,
             questions: form.questions || undefined,
             resume: buildResumePayload(photoUrl),
+            interviewCandidateDates:
+              selectedDates.length > 0 ? selectedDates : undefined,
           }),
         },
       );
@@ -124,7 +154,8 @@ export default function TeacherApplyPage() {
       router.push('/apply/teacher/complete');
     } catch (err) {
       if (err instanceof Error && 'fieldErrors' in err) {
-        const fe = (err as { fieldErrors?: Record<string, string> }).fieldErrors;
+        const fe = (err as { fieldErrors?: Record<string, string> })
+          .fieldErrors;
         if (fe) setErrors(fe);
         else setFormError(err.message);
       } else {
@@ -334,6 +365,24 @@ export default function TeacherApplyPage() {
               />
             </div>
           ))}
+          <div>
+            <label className="mb-1 block text-sm font-medium">
+              履歴書 URL（任意）
+            </label>
+            <input
+              type="url"
+              value={form.resumeUrl}
+              onChange={(e) => setForm({ ...form, resumeUrl: e.target.value })}
+              placeholder="https://example.com/resume.pdf"
+              className="w-full rounded border border-slate-300 px-3 py-2"
+            />
+            <p className="mt-1 text-xs text-slate-500">
+              履歴書を公開しているページがある場合は、URL を入力してください。
+            </p>
+            {errors.resumeUrl && (
+              <p className="mt-1 text-sm text-red-600">{errors.resumeUrl}</p>
+            )}
+          </div>
         </section>
 
         <section className="space-y-4">
@@ -346,6 +395,48 @@ export default function TeacherApplyPage() {
               className="w-full rounded border border-slate-300 px-3 py-2"
             />
           </div>
+          <fieldset className="rounded border border-slate-200 p-3">
+            <legend className="px-1 text-sm font-medium">
+              面接候補日（任意）
+            </legend>
+            {candidateWindow ? (
+              <>
+                <p className="mb-2 text-sm text-slate-600">
+                  {candidateWindow.dates[0]?.label}〜
+                  {
+                    candidateWindow.dates[candidateWindow.dates.length - 1]
+                      ?.label
+                  }
+                  の中から、ご都合のよい日を選んでください。選ばなくても応募できます。
+                </p>
+                <div className="grid grid-cols-2 gap-2">
+                  {candidateWindow.dates.map((option) => (
+                    <label
+                      key={option.date}
+                      className="flex items-center gap-2 text-sm"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={selectedDates.includes(option.date)}
+                        onChange={(e) => {
+                          setSelectedDates((current) =>
+                            e.target.checked
+                              ? [...current, option.date]
+                              : current.filter((date) => date !== option.date),
+                          );
+                        }}
+                      />
+                      {option.label}
+                    </label>
+                  ))}
+                </div>
+              </>
+            ) : (
+              <p className="text-sm text-slate-500">
+                {datesError || '候補日を読み込んでいます'}
+              </p>
+            )}
+          </fieldset>
           <label className="flex items-start gap-2 text-sm">
             <input
               type="checkbox"
@@ -448,4 +539,13 @@ function HistorySection({
       </button>
     </div>
   );
+}
+
+function isHttpUrl(value: string): boolean {
+  try {
+    const url = new URL(value);
+    return url.protocol === 'http:' || url.protocol === 'https:';
+  } catch {
+    return false;
+  }
 }

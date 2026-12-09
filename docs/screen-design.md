@@ -137,6 +137,7 @@ VITE_API_BASE_URL=https://api.example.com
 | ADM-11 | MFA 無効化 | `/settings/mfa/disable` | JWT 必須 |
 | ADM-12 | 管理者ユーザー一覧 | `/settings/users` | JWT 必須 |
 | ADM-13 | 管理者ユーザー追加 | `/settings/users/new` | JWT 必須 |
+| ADM-14 | 面接日程調整 | `/interviews` | JWT 必須 |
 
 ---
 
@@ -182,6 +183,7 @@ flowchart TB
     MFA_SETUP[ADM-10 MFAセットアップ]
     USERS[ADM-12 管理者一覧]
     USER_NEW[ADM-13 管理者追加]
+    INT[ADM-14 面接日程調整]
 
     LOGIN -->|mfaRequired=true| MFA
     LOGIN -->|mfaRequired=false| DASH
@@ -190,6 +192,8 @@ flowchart TB
     DASH --> SL
     DASH --> SET
     DASH --> USERS
+    DASH --> INT
+    INT -->|担当する応募者を選ぶ| TE
     TL --> TD
     TD --> TE
     TD -->|ステータス変更| TD
@@ -302,8 +306,12 @@ x-api-key: <APPLICATION_API_KEY>
 | `nameKatakana` | お名前（カタカナ） | ✅ | text | 空不可 |
 | `age` | 年齢 | ✅ | number | 18〜80 の整数 |
 | `workLocation` | 勤務希望場所 | ✅ | text | 空不可 |
-| `resumeUrl` | 履歴書 URL | ✅ | url | URL 形式（Google Drive 等） |
+| `resume` | 履歴書（顔写真、生年月日、性別、電話番号、郵便番号、現住所、最寄り駅、学歴・職歴・免許資格、志望動機、自己PR、趣味・特技、本人希望） | — | フォーム入力 | 任意項目（履歴書の欄は上記のとおり。入力した項目だけ送る） |
+| `resumeUrl` | 履歴書 URL（任意） | — | url | 任意。入力するなら http/https の URL 形式。空なら送らない |
 | `questions` | 質問事項 | — | textarea | 任意 |
+| `interviewCandidateDates` | 面接候補日 | — | checkbox（複数） | 任意。`GET /api/v1/teachers/applications/interview-candidate-dates` が返す 7 日（月曜〜日曜）だけ選択可。未選択でも送信できる |
+
+並びは、基本情報 → 履歴書（フォーム入力）→ 履歴書 URL → 質問事項 → 面接候補日 → 個人情報の同意 → 送信。
 | — | 個人情報の取り扱いに同意する | ✅ | checkbox | 送信前チェック必須（UI のみ。API には送らない） |
 
 #### 送信ボタン
@@ -319,7 +327,7 @@ x-api-key: <APPLICATION_API_KEY>
 | 項目 | 内容 |
 |------|------|
 | API | なし（直前 POST のレスポンスを表示） |
-| 表示データ | `id`, `submittedAt`, `email` |
+| 表示データ | `id`, `submittedAt`, `email`, `interviewCandidateDates`（選んだ面接候補日。なければ「未選択」） |
 | CTA | 「LINEで選考連絡を受け取る」→ PUB-06（メールアドレスをクエリで渡す） |
 | 補足文 | 確認メール送信の案内。`PUBLIC_SITE_URL` 設定時はメールにも同じ LINE 登録リンクを掲載 |
 
@@ -340,6 +348,7 @@ x-api-key: <APPLICATION_API_KEY>
 | `name` | 氏名 | ✅ | text | 空不可 |
 | `phoneNumber` | 電話番号 | ✅ | tel | 空不可 |
 | `nationality` | 国籍 | ✅ | text または select | 空不可 |
+| `desiredLessonsPerWeek` | 受講希望回数（週あたり） | ✅ | select | 週1〜7回（整数 1〜7） |
 | `questions` | 質問・相談内容 | — | textarea | 任意 |
 
 ---
@@ -462,6 +471,7 @@ x-api-key: <APPLICATION_API_KEY>
 | 勤務地 | `workLocation` | — |
 | ステータス | `status` | バッジ表示（下表） |
 | LINE | `lineUserId` | 連携済み / 未連携 |
+| 面接候補日 | `interviewCandidateDates` | 未選択は「—」 |
 | 面接 URL | `meetingUrl` | あれば外部リンク |
 
 #### ステータス表示
@@ -502,7 +512,7 @@ x-api-key: <APPLICATION_API_KEY>
 | お名前（カタカナ） | `nameKatakana` | ADM-06 で編集 |
 | 年齢 | `age` | ADM-06 で編集 |
 | 勤務希望場所 | `workLocation` | ADM-06 で編集 |
-| 履歴書 | `resumeUrl` | 外部リンク |
+| 履歴書 URL | `resumeUrl` | 外部リンク（任意。ない場合は「—」） |
 | 質問事項 | `questions` | 読み取り専用表示 |
 
 **選考・連携情報**
@@ -512,7 +522,28 @@ x-api-key: <APPLICATION_API_KEY>
 | 選考ステータス | `status` | ドロップダウン + 変更ボタン（下記） |
 | LINE 表示名 | `lineDisplayName` | 読み取り専用 |
 | LINE userId | `lineUserId` | 読み取り専用 |
-| 面接 URL | `meetingUrl` | あれば外部リンク |
+| 面接候補日 | `interviewCandidateDates` | 未選択は「—」 |
+| 確定面接日時 | `interviewScheduledAt` | 日本時間で表示。未設定は「—」 |
+| 面接 URL | `meetingUrl` | あれば外部リンク。なければ「未登録」 |
+
+**面接 URL の登録と通知**（「選考・連携情報」の下の欄。**欄は1つ**）
+
+| 項目 | 内容 |
+|------|------|
+| 見出し | 「面接 URL の登録と通知」 |
+| 手入力 | URL の入力欄 ＋ 「URLを登録して通知」（登録済みなら「URLを更新して通知」）→ 確認ダイアログ → `PATCH /api/v1/teachers/applications/{id}/meeting-url`。入力の確かめ：空でない、http/https、URL の形 |
+| Google Meet の発行 | 「Google Meet URL を発行して通知」（発行済みなら「再発行して通知」）→ 確認ダイアログ → `POST /api/v1/teachers/applications/{id}/meeting`（本文 `{}`）。**確定面接日時があるときだけ**出す |
+| 確認ダイアログ | 1種類：「応募者と運営に面接 URL を案内します。よろしいですか？」（どちらの案内を送るかは画面では分けない） |
+| 結果の表示 | 成功・失敗のメッセージを欄の下の1か所に出す |
+
+確定面接日時の有無による違い（どちらの案内を送るかは、API が確定面接日時を見て決める：`docs/detailed-design.md` API #13）
+
+| | 確定面接日時あり | 確定面接日時なし |
+|--|----------------|----------------|
+| 説明文 | 「確定面接日時 ○○ で、応募者（メール・LINE）と運営グループLINEに日時と URL を案内します」 | 「確定面接日時がないため、応募者には URL だけを案内します。Google Meet の発行には、編集画面で確定面接日時を保存してください」（編集画面 `/teachers/:id/edit#interview` へのリンク） |
+| 発行ボタン | 出す | 出さない |
+| 手入力 | 出す | 出す |
+| 応募者への案内 | 日時＋URL（メール、LINE 連携済みなら LINE） | URL だけ（メール、LINE 連携済みなら LINE） |
 
 #### ステータス変更（インライン操作）
 
@@ -555,9 +586,13 @@ x-api-key: <APPLICATION_API_KEY>
 | `nameKatakana` | ✅ |
 | `age` | ✅ |
 | `workLocation` | ✅ |
-| `resumeUrl` | ✅ |
+| `resumeUrl` | ✅（旧形式・任意） |
 | `questions` | ✅ |
+| `interviewCandidateDates` | ✅（日付の追加・削除。応募時の表示期間外も可） |
+| `interviewScheduledAt` | ✅（日本時間の日時。空欄でクリア） |
 | `email` | ❌（表示のみ） |
+
+面接日程の編集欄には `id="interview"` を付ける。ADM-14（面接日程調整）の「編集」・「編集画面へ」と、ADM-05 の説明文のリンクが、この画面（`/teachers/:id/edit#interview`）へ移る。
 
 成功後: ADM-05 へ戻る
 
@@ -578,6 +613,9 @@ x-api-key: <APPLICATION_API_KEY>
 | メール | `email` |
 | 電話番号 | `phoneNumber` |
 | 国籍 | `nationality` |
+| 受講希望回数 | `desiredLessonsPerWeek` |
+
+受講希望回数は「週N回」と出す。空（以前の応募）は「未入力」（編集画面と同じ）。
 
 行クリック → ADM-08（インライン編集またはモーダルでも可）
 
@@ -589,6 +627,24 @@ x-api-key: <APPLICATION_API_KEY>
 |------|------|
 | API | `PUT /api/v1/students/applications/{id}` |
 | 削除 | `DELETE /api/v1/students/applications/{id}`（確認ダイアログ必須） |
+| 受講希望回数 | `desiredLessonsPerWeek`：セレクト（「未入力」、週1〜7回）。以前の応募は「未入力」で、あとから入れられる |
+
+---
+
+### ADM-14: 面接日程調整
+
+| 項目 | 内容 |
+|------|------|
+| API | `GET /api/v1/teachers/applications/weekly-interviews?week=YYYY-MM-DD`（`docs/detailed-design.md` API #15） |
+| パス | `/interviews`（毎週月曜の運営向け通知 URL `/interviews?week=YYYY-MM-DD` の遷移先。通知の URL は1つ） |
+| 認証 | JWT Bearer |
+
+| 要素 | 内容 |
+|------|------|
+| 週の切り替え | 「前の週」「次の週」「今週に戻る」 |
+| 担当する応募者 | セレクト（氏名と最も早い候補日）＋「編集画面へ」→ ADM-06（`#interview`） |
+| 一覧の列 | 氏名（→ ADM-05）、ステータス、面接候補日、確定面接日時（なければ「未確定」）、面接 URL（「発行済み」「未発行」）、編集 |
+| 対象 | その週に面接候補日がある未選考・面接実施の応募者。確定面接日時がある応募者も表示する（毎週月曜のリマインドの対象は、確定面接日時がない応募者だけ） |
 
 ---
 

@@ -5,8 +5,15 @@ import { ConfirmDialog } from '../components/ConfirmDialog';
 import { LoadingSpinner } from '../components/LoadingSpinner';
 import { StatusBadge } from '../components/StatusBadge';
 import { apiFetch } from '../lib/api';
-import { formatDateTime, STATUS_CONFIRM_MESSAGES } from '../lib/format';
+import {
+  formatCandidateDateList,
+  formatDateTime,
+  STATUS_CONFIRM_MESSAGES,
+} from '../lib/format';
 import type { TeacherApplication, TeacherStatus } from '../lib/types';
+
+const MEETING_CONFIRM_MESSAGE =
+  '応募者と運営に面接 URL を案内します。よろしいですか？';
 
 export function TeacherDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -17,20 +24,26 @@ export function TeacherDetailPage() {
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [meetingUrlInput, setMeetingUrlInput] = useState('');
   const [meetingUrlConfirmOpen, setMeetingUrlConfirmOpen] = useState(false);
-  const [meetingUrlError, setMeetingUrlError] = useState('');
+  const [meetingOpen, setMeetingOpen] = useState(false);
+  const [meetingError, setMeetingError] = useState('');
+  const [meetingMessage, setMeetingMessage] = useState('');
 
   const { data, isLoading, error } = useQuery({
     queryKey: ['teachers', id],
-    queryFn: () => apiFetch<TeacherApplication>(`/api/v1/teachers/applications/${id}`),
+    queryFn: () =>
+      apiFetch<TeacherApplication>(`/api/v1/teachers/applications/${id}`),
     enabled: !!id,
   });
 
   const statusMutation = useMutation({
     mutationFn: (status: TeacherStatus) =>
-      apiFetch<TeacherApplication>(`/api/v1/teachers/applications/${id}/status`, {
-        method: 'PATCH',
-        body: JSON.stringify({ status }),
-      }),
+      apiFetch<TeacherApplication>(
+        `/api/v1/teachers/applications/${id}/status`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify({ status }),
+        },
+      ),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['teachers'] });
       setConfirmOpen(false);
@@ -51,17 +64,43 @@ export function TeacherDetailPage() {
       queryClient.invalidateQueries({ queryKey: ['teachers'] });
       setMeetingUrlConfirmOpen(false);
       setMeetingUrlInput('');
-      setMeetingUrlError('');
+      setMeetingError('');
+      setMeetingMessage('面接URLを登録し、応募者と運営グループへ通知しました');
     },
     onError: (err: Error) => {
       setMeetingUrlConfirmOpen(false);
-      setMeetingUrlError(err.message || '面接URLの登録に失敗しました');
+      setMeetingMessage('');
+      setMeetingError(err.message || '面接URLの登録に失敗しました');
+    },
+  });
+
+  const meetingMutation = useMutation({
+    mutationFn: () =>
+      apiFetch<TeacherApplication>(
+        `/api/v1/teachers/applications/${id}/meeting`,
+        {
+          method: 'POST',
+          body: JSON.stringify({}),
+        },
+      ),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['teachers'] });
+      setMeetingOpen(false);
+      setMeetingError('');
+      setMeetingMessage('面接URLを登録し、応募者と運営グループへ通知しました');
+    },
+    onError: (err: Error) => {
+      setMeetingOpen(false);
+      setMeetingMessage('');
+      setMeetingError(err.message);
     },
   });
 
   const deleteMutation = useMutation({
     mutationFn: () =>
-      apiFetch<void>(`/api/v1/teachers/applications/${id}`, { method: 'DELETE' }),
+      apiFetch<void>(`/api/v1/teachers/applications/${id}`, {
+        method: 'DELETE',
+      }),
     onSuccess: () => navigate('/teachers'),
   });
 
@@ -85,20 +124,23 @@ export function TeacherDetailPage() {
   const handleMeetingUrlSubmit = () => {
     const trimmed = meetingUrlInput.trim();
     if (!trimmed) {
-      setMeetingUrlError('Google Meet URL を入力してください');
+      setMeetingMessage('');
+      setMeetingError('面接 URL を入力してください');
       return;
     }
     try {
       const url = new URL(trimmed);
       if (url.protocol !== 'http:' && url.protocol !== 'https:') {
-        setMeetingUrlError('http または https の URL を入力してください');
+        setMeetingMessage('');
+        setMeetingError('http または https の URL を入力してください');
         return;
       }
     } catch {
-      setMeetingUrlError('有効な URL を入力してください');
+      setMeetingMessage('');
+      setMeetingError('有効な URL を入力してください');
       return;
     }
-    setMeetingUrlError('');
+    setMeetingError('');
     setMeetingUrlConfirmOpen(true);
   };
 
@@ -151,7 +193,11 @@ export function TeacherDetailPage() {
               )
             }
           />
-          <Field label="質問事項" value={data.questions ?? '—'} className="sm:col-span-2" />
+          <Field
+            label="質問事項"
+            value={data.questions ?? '—'}
+            className="sm:col-span-2"
+          />
         </dl>
       </div>
 
@@ -217,6 +263,18 @@ export function TeacherDetailPage() {
           <Field label="LINE 表示名" value={data.lineDisplayName ?? '—'} />
           <Field label="LINE userId" value={data.lineUserId ?? '—'} />
           <Field
+            label="面接候補日"
+            value={formatCandidateDateList(data.interviewCandidateDates)}
+          />
+          <Field
+            label="確定面接日時"
+            value={
+              data.interviewScheduledAt
+                ? formatDateTime(data.interviewScheduledAt)
+                : '—'
+            }
+          />
+          <Field
             label="面接 URL"
             value={
               data.meetingUrl ? (
@@ -236,14 +294,45 @@ export function TeacherDetailPage() {
         </dl>
 
         <div className="mb-6 border-t border-slate-100 pt-6">
-          <h3 className="mb-2 text-sm font-medium">Google Meet URL の登録</h3>
-          <p className="mb-3 text-sm text-slate-500">
-            面接用の Google Meet URL を登録すると、応募者へメールおよび LINE（連携済みの場合）で通知します。
-          </p>
+          <h3 className="mb-2 text-sm font-medium">面接 URL の登録と通知</h3>
+          {data.interviewScheduledAt ? (
+            <p className="mb-3 text-sm text-slate-500">
+              確定面接日時 {formatDateTime(data.interviewScheduledAt)}{' '}
+              で、応募者（メール
+              {data.lineUserId ? '・LINE' : ''}）と運営グループLINEに日時と URL
+              を案内します。
+              {data.meetingEventId &&
+                ' 発行済みの Google Meet の予定は、再発行すると日時を更新し、同じURLで再通知します。'}
+            </p>
+          ) : (
+            <p className="mb-3 text-sm text-slate-500">
+              確定面接日時がないため、応募者には URL だけを案内します。Google Meet
+              の発行には、
+              <Link
+                to={`/teachers/${id}/edit#interview`}
+                className="text-blue-600 hover:underline"
+              >
+                編集画面
+              </Link>
+              で確定面接日時を保存してください。
+            </p>
+          )}
+          {data.interviewScheduledAt && (
+            <button
+              type="button"
+              onClick={() => setMeetingOpen(true)}
+              disabled={meetingMutation.isPending}
+              className="mb-3 rounded bg-blue-600 px-4 py-2 text-sm text-white hover:bg-blue-700 disabled:opacity-50"
+            >
+              {data.meetingEventId
+                ? 'Google Meet URL を再発行して通知'
+                : 'Google Meet URL を発行して通知'}
+            </button>
+          )}
           <div className="flex flex-wrap items-end gap-3">
             <div className="min-w-[280px] flex-1">
               <label htmlFor="meeting-url" className="mb-1 block text-sm font-medium">
-                Google Meet URL
+                面接 URL を手入力する場合
               </label>
               <input
                 id="meeting-url"
@@ -251,7 +340,7 @@ export function TeacherDetailPage() {
                 value={meetingUrlInput}
                 onChange={(e) => {
                   setMeetingUrlInput(e.target.value);
-                  if (meetingUrlError) setMeetingUrlError('');
+                  if (meetingError) setMeetingError('');
                 }}
                 placeholder="https://meet.google.com/xxx-xxxx-xxx"
                 className="w-full rounded border border-slate-300 px-3 py-2 text-sm"
@@ -261,24 +350,24 @@ export function TeacherDetailPage() {
               type="button"
               onClick={handleMeetingUrlSubmit}
               disabled={meetingUrlMutation.isPending}
-              className="rounded bg-blue-600 px-4 py-2 text-sm text-white hover:bg-blue-700 disabled:opacity-50"
+              className="rounded border border-slate-300 px-4 py-2 text-sm hover:bg-slate-50 disabled:opacity-50"
             >
               {data.meetingUrl ? 'URLを更新して通知' : 'URLを登録して通知'}
             </button>
           </div>
-          {meetingUrlError && (
-            <p className="mt-2 text-sm text-red-600">{meetingUrlError}</p>
+          {meetingMessage && (
+            <p className="mt-2 text-sm text-green-700">{meetingMessage}</p>
           )}
-          {meetingUrlMutation.isSuccess && !meetingUrlConfirmOpen && (
-            <p className="mt-2 text-sm text-green-700">
-              面接URLを登録し、通知を送信しました。
-            </p>
+          {meetingError && (
+            <p className="mt-2 text-sm text-red-600">{meetingError}</p>
           )}
         </div>
 
         <div className="flex flex-wrap items-end gap-3">
           <div>
-            <label className="mb-1 block text-sm font-medium">ステータス変更</label>
+            <label className="mb-1 block text-sm font-medium">
+              ステータス変更
+            </label>
             <select
               value={newStatus}
               onChange={(e) => setNewStatus(e.target.value as TeacherStatus)}
@@ -302,7 +391,10 @@ export function TeacherDetailPage() {
         </div>
       </div>
 
-      <Link to="/teachers" className="mt-6 inline-block text-blue-600 hover:underline">
+      <Link
+        to="/teachers"
+        className="mt-6 inline-block text-blue-600 hover:underline"
+      >
         ← 一覧に戻る
       </Link>
 
@@ -316,10 +408,18 @@ export function TeacherDetailPage() {
 
       <ConfirmDialog
         open={meetingUrlConfirmOpen}
-        message="面接用 Google Meet URL を登録し、応募者へメールおよび LINE で通知します。よろしいですか？"
+        message={MEETING_CONFIRM_MESSAGE}
         loading={meetingUrlMutation.isPending}
         onConfirm={() => meetingUrlMutation.mutate(meetingUrlInput.trim())}
         onCancel={() => setMeetingUrlConfirmOpen(false)}
+      />
+
+      <ConfirmDialog
+        open={meetingOpen}
+        message={MEETING_CONFIRM_MESSAGE}
+        loading={meetingMutation.isPending}
+        onConfirm={() => meetingMutation.mutate()}
+        onCancel={() => setMeetingOpen(false)}
       />
 
       <ConfirmDialog

@@ -31,8 +31,15 @@ export interface TeacherApplication {
   resume: TeacherResume | null;
   questions: string | null;
   status: string;
+  interviewCandidateDates?: string[];
   submittedAt: string;
   updatedAt: string;
+}
+
+export interface InterviewCandidateWindow {
+  startDate: string;
+  endDate: string;
+  dates: { date: string; label: string }[];
 }
 
 export interface StudentApplication {
@@ -41,6 +48,7 @@ export interface StudentApplication {
   name: string;
   phoneNumber: string;
   nationality: string;
+  desiredLessonsPerWeek: number | null;
   questions: string | null;
   submittedAt: string;
   updatedAt: string;
