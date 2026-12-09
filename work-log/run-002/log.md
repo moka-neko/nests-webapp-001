@@ -200,3 +200,12 @@
 - 出したもの：04 に回答を記録、05 に SPEC-018〜021 を追記
 - 判断：4件とも画面の表示・入力の確かめ・ログで、テーブルと API の形は変わらないので、設計案の第3版は作らず、05 の SPEC を基準に test-writer → implementer で進める。エラーの文言はテストで決めない（400 であることと、通知を送らないことを確かめる）
 - 次にやること：test-writer（SPEC-020・021 のテスト）→ implementer（SPEC-018〜021）→ reviewer（3回目、追加分だけ）→ CI → develop にマージ → 完了の報告
+
+## [test-writer] SPEC-018〜021 のテスト（第3版）
+- 開始の指示：run-002 で追加された SPEC-018〜021 のテストを実装の前に書く。SPEC-020（確定面接日時が過去のとき 400・通知なし・保存なし）、SPEC-021（月曜リマインドのメール送り先0人）。SPEC-018・019 は画面なので確かめ方を 07 に書く。既存のテストは追記だけ
+- モデル：（定義の既定どおり）
+- 読んだもの：05-spec.md（SPEC-018〜021）、04-questions.md（Q-014〜Q-017 と回答）、09-review.md（T-08〜T-11）、07-test-list.md、`docs/principles/06-testing.md`・`01-responsibility.md`・`05-errors.md`・`knowledge.md`・`handoffs.md`、`docs/framework/nestjs-prisma.md`、`teachers.service.ts`・`jobs.service.ts`・既存の spec 2本、`StudentsListPage.tsx`・`StudentEditPage.tsx`
+- 出したもの：テストのコミット `bacfcd0`（`teachers.service.spec.ts` に15件、`jobs.service.spec.ts` に6件を追記）。07-test-list.md に「第3版（SPEC-018〜021 の追加）」
+- 確かめ：`npx jest` 232件中16件が失敗（新しいテストだけ）、216件成功。一時的に SPEC-020・021 を満たす最小の実装を入れると新しいテスト21件はすべて通り、既存19件が失敗した（日付 `2026-10-21` が今の時刻より過去になるため）。実装は元に戻した。tsc は既存の誤りだけ、eslint・prettier は指摘なし。`check-tests-unchanged.py` は 46e0e61・fb7cff6 ともに変更なし
+- 差し戻し・質問：マネージャーへ：（1）SPEC-020 を実装すると既存のテスト19件が失敗する。直すには既存のテストの変更（時計の固定を2か所）が要るので、人間への確認が必要（07「既存のテストへの影響」）。（2）期待値を決められないケース：issueMeeting の `notify: false` で過去のとき、ちょうど「今」のとき（07）。（3）推測した点：過去なら「保存もしない」「Google の予定も作らない」（07 推測した点1・2）
+- 困ったこと：固定の日付（2026-10-21）を使う既存のテストが、「今」を見る仕様で一斉に古くなる。設計（06）の段階で気づける内容だった（SPEC-020 の追加時に、既存テストの日付の確認が要る）
