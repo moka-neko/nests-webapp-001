@@ -12,6 +12,9 @@ import {
 } from '../lib/format';
 import type { TeacherApplication, TeacherStatus } from '../lib/types';
 
+const MEETING_CONFIRM_MESSAGE =
+  '応募者と運営に面接 URL を案内します。よろしいですか？';
+
 export function TeacherDetailPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
@@ -21,9 +24,7 @@ export function TeacherDetailPage() {
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [meetingUrlInput, setMeetingUrlInput] = useState('');
   const [meetingUrlConfirmOpen, setMeetingUrlConfirmOpen] = useState(false);
-  const [meetingUrlError, setMeetingUrlError] = useState('');
   const [meetingOpen, setMeetingOpen] = useState(false);
-  const [manualMeetingUrl, setManualMeetingUrl] = useState('');
   const [meetingError, setMeetingError] = useState('');
   const [meetingMessage, setMeetingMessage] = useState('');
 
@@ -63,27 +64,28 @@ export function TeacherDetailPage() {
       queryClient.invalidateQueries({ queryKey: ['teachers'] });
       setMeetingUrlConfirmOpen(false);
       setMeetingUrlInput('');
-      setMeetingUrlError('');
+      setMeetingError('');
+      setMeetingMessage('面接URLを登録し、応募者と運営グループへ通知しました');
     },
     onError: (err: Error) => {
       setMeetingUrlConfirmOpen(false);
-      setMeetingUrlError(err.message || '面接URLの登録に失敗しました');
+      setMeetingMessage('');
+      setMeetingError(err.message || '面接URLの登録に失敗しました');
     },
   });
 
   const meetingMutation = useMutation({
-    mutationFn: (meetingUrl?: string) =>
+    mutationFn: () =>
       apiFetch<TeacherApplication>(
         `/api/v1/teachers/applications/${id}/meeting`,
         {
           method: 'POST',
-          body: JSON.stringify(meetingUrl ? { meetingUrl } : {}),
+          body: JSON.stringify({}),
         },
       ),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['teachers'] });
       setMeetingOpen(false);
-      setManualMeetingUrl('');
       setMeetingError('');
       setMeetingMessage('面接URLを登録し、応募者と運営グループへ通知しました');
     },
@@ -122,20 +124,23 @@ export function TeacherDetailPage() {
   const handleMeetingUrlSubmit = () => {
     const trimmed = meetingUrlInput.trim();
     if (!trimmed) {
-      setMeetingUrlError('Google Meet URL を入力してください');
+      setMeetingMessage('');
+      setMeetingError('面接 URL を入力してください');
       return;
     }
     try {
       const url = new URL(trimmed);
       if (url.protocol !== 'http:' && url.protocol !== 'https:') {
-        setMeetingUrlError('http または https の URL を入力してください');
+        setMeetingMessage('');
+        setMeetingError('http または https の URL を入力してください');
         return;
       }
     } catch {
-      setMeetingUrlError('有効な URL を入力してください');
+      setMeetingMessage('');
+      setMeetingError('有効な URL を入力してください');
       return;
     }
-    setMeetingUrlError('');
+    setMeetingError('');
     setMeetingUrlConfirmOpen(true);
   };
 
@@ -289,98 +294,20 @@ export function TeacherDetailPage() {
         </dl>
 
         <div className="mb-6 border-t border-slate-100 pt-6">
-          <h3 className="mb-2 text-sm font-medium">Google Meet URL の登録</h3>
-          <p className="mb-3 text-sm text-slate-500">
-            面接用の Google Meet URL を登録すると、応募者へメールおよび LINE（連携済みの場合）で通知します。
-          </p>
-          <div className="flex flex-wrap items-end gap-3">
-            <div className="min-w-[280px] flex-1">
-              <label htmlFor="meeting-url" className="mb-1 block text-sm font-medium">
-                Google Meet URL
-              </label>
-              <input
-                id="meeting-url"
-                type="url"
-                value={meetingUrlInput}
-                onChange={(e) => {
-                  setMeetingUrlInput(e.target.value);
-                  if (meetingUrlError) setMeetingUrlError('');
-                }}
-                placeholder="https://meet.google.com/xxx-xxxx-xxx"
-                className="w-full rounded border border-slate-300 px-3 py-2 text-sm"
-              />
-            </div>
-            <button
-              type="button"
-              onClick={handleMeetingUrlSubmit}
-              disabled={meetingUrlMutation.isPending}
-              className="rounded bg-blue-600 px-4 py-2 text-sm text-white hover:bg-blue-700 disabled:opacity-50"
-            >
-              {data.meetingUrl ? 'URLを更新して通知' : 'URLを登録して通知'}
-            </button>
-          </div>
-          {meetingUrlError && (
-            <p className="mt-2 text-sm text-red-600">{meetingUrlError}</p>
-          )}
-          {meetingUrlMutation.isSuccess && !meetingUrlConfirmOpen && (
-            <p className="mt-2 text-sm text-green-700">
-              面接URLを登録し、通知を送信しました。
-            </p>
-          )}
-        </div>
-
-        <div className="mb-6 space-y-3 rounded border border-slate-200 p-4">
-          <h3 className="font-medium">面接URL（Google Meet）の発行と通知</h3>
+          <h3 className="mb-2 text-sm font-medium">面接 URL の登録と通知</h3>
           {data.interviewScheduledAt ? (
-            <>
-              <p className="text-sm text-slate-600">
-                確定面接日時 {formatDateTime(data.interviewScheduledAt)}{' '}
-                で Google Meet の URL を発行し、応募者（メール
-                {data.lineUserId ? '・LINE' : ''}）と運営グループLINEへ通知します。
-                {data.meetingEventId &&
-                  ' 発行済みの予定は日時を更新し、同じURLで再通知します。'}
-              </p>
-              <button
-                type="button"
-                onClick={() => setMeetingOpen(true)}
-                disabled={meetingMutation.isPending}
-                className="rounded bg-blue-600 px-4 py-2 text-sm text-white hover:bg-blue-700 disabled:opacity-50"
-              >
-                {data.meetingEventId
-                  ? 'Google Meet URL を再発行して通知'
-                  : 'Google Meet URL を発行して通知'}
-              </button>
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  if (manualMeetingUrl) meetingMutation.mutate(manualMeetingUrl);
-                }}
-                className="flex flex-wrap items-end gap-2"
-              >
-                <div className="grow">
-                  <label className="mb-1 block text-sm text-slate-600">
-                    URLを手動で登録する場合
-                  </label>
-                  <input
-                    type="url"
-                    placeholder="https://meet.google.com/..."
-                    value={manualMeetingUrl}
-                    onChange={(e) => setManualMeetingUrl(e.target.value)}
-                    className="w-full rounded border border-slate-300 px-3 py-2 text-sm"
-                  />
-                </div>
-                <button
-                  type="submit"
-                  disabled={!manualMeetingUrl || meetingMutation.isPending}
-                  className="rounded border border-slate-300 px-4 py-2 text-sm hover:bg-slate-50 disabled:opacity-50"
-                >
-                  登録して通知
-                </button>
-              </form>
-            </>
+            <p className="mb-3 text-sm text-slate-500">
+              確定面接日時 {formatDateTime(data.interviewScheduledAt)}{' '}
+              で、応募者（メール
+              {data.lineUserId ? '・LINE' : ''}）と運営グループLINEに日時と URL
+              を案内します。
+              {data.meetingEventId &&
+                ' 発行済みの Google Meet の予定は、再発行すると日時を更新し、同じURLで再通知します。'}
+            </p>
           ) : (
-            <p className="text-sm text-slate-600">
-              面接URLを発行するには、先に
+            <p className="mb-3 text-sm text-slate-500">
+              確定面接日時がないため、応募者には URL だけを案内します。Google Meet
+              の発行には、
               <Link
                 to={`/teachers/${id}/edit#interview`}
                 className="text-blue-600 hover:underline"
@@ -390,11 +317,49 @@ export function TeacherDetailPage() {
               で確定面接日時を保存してください。
             </p>
           )}
+          {data.interviewScheduledAt && (
+            <button
+              type="button"
+              onClick={() => setMeetingOpen(true)}
+              disabled={meetingMutation.isPending}
+              className="mb-3 rounded bg-blue-600 px-4 py-2 text-sm text-white hover:bg-blue-700 disabled:opacity-50"
+            >
+              {data.meetingEventId
+                ? 'Google Meet URL を再発行して通知'
+                : 'Google Meet URL を発行して通知'}
+            </button>
+          )}
+          <div className="flex flex-wrap items-end gap-3">
+            <div className="min-w-[280px] flex-1">
+              <label htmlFor="meeting-url" className="mb-1 block text-sm font-medium">
+                面接 URL を手入力する場合
+              </label>
+              <input
+                id="meeting-url"
+                type="url"
+                value={meetingUrlInput}
+                onChange={(e) => {
+                  setMeetingUrlInput(e.target.value);
+                  if (meetingError) setMeetingError('');
+                }}
+                placeholder="https://meet.google.com/xxx-xxxx-xxx"
+                className="w-full rounded border border-slate-300 px-3 py-2 text-sm"
+              />
+            </div>
+            <button
+              type="button"
+              onClick={handleMeetingUrlSubmit}
+              disabled={meetingUrlMutation.isPending}
+              className="rounded border border-slate-300 px-4 py-2 text-sm hover:bg-slate-50 disabled:opacity-50"
+            >
+              {data.meetingUrl ? 'URLを更新して通知' : 'URLを登録して通知'}
+            </button>
+          </div>
           {meetingMessage && (
-            <p className="text-sm text-green-700">{meetingMessage}</p>
+            <p className="mt-2 text-sm text-green-700">{meetingMessage}</p>
           )}
           {meetingError && (
-            <p className="text-sm text-red-600">{meetingError}</p>
+            <p className="mt-2 text-sm text-red-600">{meetingError}</p>
           )}
         </div>
 
@@ -443,7 +408,7 @@ export function TeacherDetailPage() {
 
       <ConfirmDialog
         open={meetingUrlConfirmOpen}
-        message="面接用 Google Meet URL を登録し、応募者へメールおよび LINE で通知します。よろしいですか？"
+        message={MEETING_CONFIRM_MESSAGE}
         loading={meetingUrlMutation.isPending}
         onConfirm={() => meetingUrlMutation.mutate(meetingUrlInput.trim())}
         onCancel={() => setMeetingUrlConfirmOpen(false)}
@@ -451,9 +416,9 @@ export function TeacherDetailPage() {
 
       <ConfirmDialog
         open={meetingOpen}
-        message="Google Meet の URL を発行し、応募者と運営グループへ通知します。よろしいですか？"
+        message={MEETING_CONFIRM_MESSAGE}
         loading={meetingMutation.isPending}
-        onConfirm={() => meetingMutation.mutate(undefined)}
+        onConfirm={() => meetingMutation.mutate()}
         onCancel={() => setMeetingOpen(false)}
       />
 
