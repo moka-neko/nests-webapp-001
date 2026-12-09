@@ -1,6 +1,6 @@
 # 設計案（run-002：claude/serene-hopper-w8cv8g を develop に統合する）
 
-承認：未
+承認：人間（窓口経由）2026-12-09「承認します、」。D-1〜D-5・H-01〜H-03 は「全ておすすめでお願いします」（D-4 は開発リーダーのおすすめ＝10 の B-01〜B-03 を採る）
 
 - 基準：`05-spec.md`（SPEC-001〜017、人間が 2026-12-09 に確定）。回答は `04-questions.md`。
 - 「serene」は `origin/claude/serene-hopper-w8cv8g`（811b319）、「develop」は e2ebd1e、「試しのマージ」は a78ba81（`03-prototype-notes.md`、ブランチ `proto/run-002-merge`。捨てる）。

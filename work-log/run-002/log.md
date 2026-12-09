@@ -87,3 +87,11 @@
 - 判断：（1）H-03（serene 自身のテスト1行の変更）は、B-05 の言うとおり SPEC-001 の範囲とも読めるが、既存のテストの変更は人間に確認する決まり（CLAUDE.md 全員が守ること3）なので、H-01・H-02 とまとめて1回で聞く。（2）調査 T-01〜T-03 は承認の判断に効かないため、承認の回答（D-4 の範囲）を見てから依頼するか決める。（3）B-01・B-04・B-05・B-06 は「原則が合っていない候補」。返事を待たずに進めてよいので、run の完了の報告で原則の変更の依頼としてまとめて送る。
 - 困ったこと：06 が 58KB と長く、balance-reviewer が一部を流し読みにした。統合の run は SPEC が細かく、設計案が膨らむ。
 - 次にやること：承認の回答が届いたら、D・H の回答を 06 に記録（designer に第2版を頼むのは、採用された提案があるとき）→ implementer C1〜C3 → test-writer（C4、07）→ implementer（C5〜、08）→ runner → reviewer・balance-reviewer B
+
+## [マネージャー] 設計案の承認の受け取り
+- 人間（窓口経由、2026-12-09）：「承認します、」。D-1〜D-5・H-01〜H-03：「全ておすすめでお願いします」
+  - D-1 2つ残す／D-2 そのまま／D-3 足さない／D-5 入れない／D-4 開発リーダーのおすすめ（10 の B-01〜B-03 を採る：unit テストを CI に足す（PR と develop・main への push）、docs/framework は1本だけ、アーキテクチャテストは作らない）
+  - H-01 1（students.service.spec.ts の2件の期待値を変えてよい）／H-02 1（片方だけ送れても記録する）／H-03 1（serene の teachers.service.spec.ts の1行を承認）
+- 既存のテストの変更の承認：work-log/approved-test-changes.txt に3ファイルを書いた（Q-006：mail.service.from.spec.ts、H-01：students.service.spec.ts、H-03：teachers.service.spec.ts）
+- 出したもの：06 の承認の行、approved-test-changes.txt
+- 次にやること：designer に 06 の第2版（採用された B-01〜B-03 の反映、H の回答）を頼む。並べて、窓口に調査 T-01（ts-jest の isolatedModules）を依頼する（C3 の資料の前まででよい）。そのあと implementer C1〜C3
