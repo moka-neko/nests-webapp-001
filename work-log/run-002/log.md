@@ -189,3 +189,7 @@
 - 10 の「提案への対応」を書いた（B-01〜B-14）
 - 差し戻しの回数：レビューの必須の指摘 → implementer 1回、未テストの分岐 → test-writer 1回
 - 次にやること：Q-014〜Q-017 の回答を待つ。並べて、develop への PR を作り CI を確かめる
+
+## [マネージャー] CI の確認
+- PR #34（nests-webapp-001/run-002 → develop）を作成。CI「Verify application」が 5fe4285 で成功（https://github.com/moka-neko/nests-webapp-001/actions/runs/48282311116）。mergeable_state=clean
+- 次にやること：Q-014〜Q-017 の回答を待つ。変更が要らなければ、終わりの条件を確かめて develop にマージし、完了を報告する
