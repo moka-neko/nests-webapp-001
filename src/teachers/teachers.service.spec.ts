@@ -1,4 +1,5 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common';
+import { Logger } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { TeacherApplicationStatus } from '@prisma/client';
 import { GoogleMeetService } from '../google/google-meet.service';
@@ -784,6 +785,275 @@ describe('TeachersService', () => {
           }
         },
       );
+    });
+  });
+
+  describe('応募者がLINE未連携の場合の面接の案内（SPEC-004）', () => {
+    const scheduledAt = new Date('2026-10-21T05:00:00.000Z'); // 2026-10-21(水) 14:00 JST
+    const meetingUrl = 'https://meet.google.com/abc-defg-hij';
+    const scheduledNoLine = {
+      ...mockTeacher,
+      interviewScheduledAt: scheduledAt,
+      lineUserId: null,
+    };
+
+    beforeEach(() => {
+      prismaMock.teacherApplication.findUnique.mockResolvedValue(
+        scheduledNoLine,
+      );
+      prismaMock.teacherApplication.update.mockImplementation(
+        ({ data }: { data: object }) =>
+          Promise.resolve({ ...scheduledNoLine, ...data }),
+      );
+    });
+
+    afterEach(restoreNotificationMocks);
+
+    it('手入力した場合、応募者へのLINEは送らず、日時とURLのメールと運営グループLINEは送る', async () => {
+      await service.updateMeetingUrl('teacher-uuid-1', { meetingUrl });
+
+      expect(lineServiceMock.pushMessage).not.toHaveBeenCalled();
+      expect(
+        mailServiceMock.sendTeacherInterviewInvitation,
+      ).toHaveBeenCalledWith(
+        'yamada@example.com',
+        '山田 太郎',
+        scheduledAt,
+        meetingUrl,
+      );
+      expect(lineServiceMock.pushMessageToGroup).toHaveBeenCalledTimes(1);
+    });
+
+    it('面接URLを発行した場合、応募者へのLINEは送らず、日時とURLのメールと運営グループLINEは送る', async () => {
+      await service.issueMeeting('teacher-uuid-1', { meetingUrl });
+
+      expect(lineServiceMock.pushMessage).not.toHaveBeenCalled();
+      expect(
+        mailServiceMock.sendTeacherInterviewInvitation,
+      ).toHaveBeenCalledWith(
+        'yamada@example.com',
+        '山田 太郎',
+        scheduledAt,
+        meetingUrl,
+      );
+      expect(lineServiceMock.pushMessageToGroup).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('update：面接日程と履歴書の保存（SPEC-001・002）', () => {
+    const baseDto = {
+      nameKanji: '山田 次郎',
+      nameKatakana: 'ヤマダ ジロウ',
+      age: 26,
+      workLocation: '大阪府',
+    };
+
+    /** update に渡った data を取り出す */
+    const savedData = (): Record<string, unknown> =>
+      (
+        prismaMock.teacherApplication.update.mock.calls[0] as [
+          { data: Record<string, unknown> },
+        ]
+      )[0].data;
+
+    beforeEach(() => {
+      prismaMock.teacherApplication.findUnique.mockResolvedValue(mockTeacher);
+      prismaMock.teacherApplication.update.mockResolvedValue(mockTeacher);
+    });
+
+    it('確定面接日時を渡した場合、その日時を保存する', async () => {
+      await service.update('teacher-uuid-1', {
+        ...baseDto,
+        interviewScheduledAt: '2026-10-21T05:00:00.000Z',
+      });
+
+      expect(savedData().interviewScheduledAt).toEqual(
+        new Date('2026-10-21T05:00:00.000Z'),
+      );
+    });
+
+    it('確定面接日時に null を渡した場合、確定面接日時を空に戻す', async () => {
+      await service.update('teacher-uuid-1', {
+        ...baseDto,
+        interviewScheduledAt: null,
+      });
+
+      expect(savedData()).toHaveProperty('interviewScheduledAt', null);
+    });
+
+    it('確定面接日時を渡さなかった場合、確定面接日時は変えない', async () => {
+      await service.update('teacher-uuid-1', baseDto);
+
+      expect(savedData()).not.toHaveProperty('interviewScheduledAt');
+    });
+
+    it('面接候補日を渡した場合、その日付を保存する', async () => {
+      await service.update('teacher-uuid-1', {
+        ...baseDto,
+        interviewCandidateDates: ['2026-10-19', '2026-10-21'],
+      });
+
+      expect(savedData().interviewCandidateDates).toEqual([
+        '2026-10-19',
+        '2026-10-21',
+      ]);
+    });
+
+    it('面接候補日を渡さなかった場合、面接候補日は変えない', async () => {
+      await service.update('teacher-uuid-1', baseDto);
+
+      expect(savedData()).not.toHaveProperty('interviewCandidateDates');
+    });
+
+    it('面接候補日に存在しない日付が含まれる場合、BadRequestException で保存しない', async () => {
+      await expect(
+        service.update('teacher-uuid-1', {
+          ...baseDto,
+          interviewCandidateDates: ['2026-10-19', '2026-02-30'],
+        }),
+      ).rejects.toThrow(BadRequestException);
+
+      expect(prismaMock.teacherApplication.update).not.toHaveBeenCalled();
+    });
+
+    it('履歴書と面接日程を一緒に渡した場合、履歴書も面接日程もあわせて保存する', async () => {
+      await service.update('teacher-uuid-1', {
+        ...baseDto,
+        resume: {
+          birthDate: '2000-04-01',
+          education: [{ yearMonth: '2019-04', description: '○○大学 入学' }],
+        },
+        interviewCandidateDates: ['2026-10-19'],
+        interviewScheduledAt: '2026-10-21T05:00:00.000Z',
+      });
+
+      const data = savedData();
+      expect(data.resume).toMatchObject({
+        upsert: {
+          create: {
+            birthDate: '2000-04-01',
+            education: [{ yearMonth: '2019-04', description: '○○大学 入学' }],
+          },
+          update: {
+            birthDate: '2000-04-01',
+            education: [{ yearMonth: '2019-04', description: '○○大学 入学' }],
+          },
+        },
+      });
+      expect(data.interviewCandidateDates).toEqual(['2026-10-19']);
+      expect(data.interviewScheduledAt).toEqual(
+        new Date('2026-10-21T05:00:00.000Z'),
+      );
+      // 基本情報も一緒に保存される（履歴書・日程の取り出しで落ちない）
+      expect(data).toMatchObject({ nameKanji: '山田 次郎', age: 26 });
+    });
+  });
+
+  describe('通知が2つ以上失敗した場合（SPEC-006、原則5：失敗を握りつぶさない）', () => {
+    const scheduledAt = new Date('2026-10-21T05:00:00.000Z');
+    const meetingUrl = 'https://meet.google.com/abc-defg-hij';
+    const scheduled = {
+      ...mockTeacher,
+      interviewScheduledAt: scheduledAt,
+      lineUserId: 'U-teacher',
+    };
+    let errorSpy: jest.SpyInstance;
+
+    /** logger.error に渡された値をすべて並べる */
+    const loggedValues = (): unknown[] => errorSpy.mock.calls.flat();
+
+    beforeEach(() => {
+      errorSpy = jest.spyOn(Logger.prototype, 'error').mockImplementation();
+      prismaMock.teacherApplication.findUnique.mockResolvedValue(scheduled);
+      prismaMock.teacherApplication.update.mockImplementation(
+        ({ data }: { data: object }) =>
+          Promise.resolve({ ...scheduled, ...data }),
+      );
+    });
+
+    afterEach(() => {
+      errorSpy.mockRestore();
+      restoreNotificationMocks();
+    });
+
+    it('手入力で運営グループLINEと応募者LINEが失敗した場合、両方の失敗をログに残し、結果は返り、メールも送られる', async () => {
+      const groupError = new Error('group failed');
+      const lineError = new Error('applicant line failed');
+      lineServiceMock.pushMessageToGroup.mockRejectedValueOnce(groupError);
+      lineServiceMock.pushMessage.mockRejectedValueOnce(lineError);
+
+      await expect(
+        service.updateMeetingUrl('teacher-uuid-1', { meetingUrl }),
+      ).resolves.toMatchObject({ meetingUrl });
+
+      expect(loggedValues()).toContain(groupError);
+      expect(loggedValues()).toContain(lineError);
+      expect(
+        mailServiceMock.sendTeacherInterviewInvitation,
+      ).toHaveBeenCalledTimes(1);
+    });
+
+    it('面接URLの発行でメールと応募者LINEが失敗した場合、両方の失敗をログに残し、結果は返り、運営グループLINEも送られる', async () => {
+      const mailError = new Error('mail failed');
+      const lineError = new Error('applicant line failed');
+      mailServiceMock.sendTeacherInterviewInvitation.mockRejectedValueOnce(
+        mailError,
+      );
+      lineServiceMock.pushMessage.mockRejectedValueOnce(lineError);
+
+      await expect(
+        service.issueMeeting('teacher-uuid-1', { meetingUrl }),
+      ).resolves.toMatchObject({ meetingUrl });
+
+      expect(loggedValues()).toContain(mailError);
+      expect(loggedValues()).toContain(lineError);
+      expect(lineServiceMock.pushMessageToGroup).toHaveBeenCalledTimes(1);
+    });
+
+    it('応募の作成で運営グループLINEと確認メールが両方失敗した場合、両方の失敗をログに残し、応募は作成される', async () => {
+      const groupError = new Error('group failed');
+      const mailError = new Error('mail failed');
+      prismaMock.teacherApplication.create.mockResolvedValue(mockTeacher);
+      lineServiceMock.pushMessageToGroup.mockRejectedValueOnce(groupError);
+      mailServiceMock.sendTeacherApplicationConfirmation.mockRejectedValueOnce(
+        mailError,
+      );
+
+      await expect(
+        service.create({
+          email: mockTeacher.email,
+          nameKanji: mockTeacher.nameKanji,
+          nameKatakana: mockTeacher.nameKatakana,
+          age: mockTeacher.age,
+          workLocation: mockTeacher.workLocation,
+          resumeUrl: mockTeacher.resumeUrl,
+        }),
+      ).resolves.toEqual(mockTeacher);
+
+      expect(loggedValues()).toContain(groupError);
+      expect(loggedValues()).toContain(mailError);
+    });
+
+    it('採用の通知でメールと応募者LINEが両方失敗した場合、両方の失敗をログに残し、ステータスの更新結果は返る', async () => {
+      const mailError = new Error('mail failed');
+      const lineError = new Error('applicant line failed');
+      prismaMock.teacherApplication.update.mockResolvedValue({
+        ...scheduled,
+        status: TeacherApplicationStatus.HIRED,
+      });
+      mailServiceMock.sendTeacherHiredNotification.mockRejectedValueOnce(
+        mailError,
+      );
+      lineServiceMock.pushMessage.mockRejectedValueOnce(lineError);
+
+      await expect(
+        service.updateStatus('teacher-uuid-1', {
+          status: TeacherApplicationStatus.HIRED,
+        }),
+      ).resolves.toMatchObject({ status: TeacherApplicationStatus.HIRED });
+
+      expect(loggedValues()).toContain(mailError);
+      expect(loggedValues()).toContain(lineError);
     });
   });
 });

@@ -188,4 +188,35 @@ describe('MailService', () => {
       );
     });
   });
+
+  describe('sendMail の宛先が複数・0件の場合（SPEC-011）', () => {
+    beforeEach(() => {
+      process.env.MAIL_HOST = 'smtp.example.com';
+      process.env.MAIL_USER = 'noreply@example.com';
+    });
+
+    it('宛先が配列の場合、配列のすべてのアドレスへ送る', async () => {
+      await service.sendMail(
+        ['admin1@example.com', 'admin2@example.com'],
+        '件名',
+        '本文',
+      );
+
+      const addressed = sendMailMock.mock.calls
+        .flatMap(([mail]: [{ to: string }]) => mail.to.split(','))
+        .map((address: string) => address.trim());
+      expect(addressed.sort()).toEqual([
+        'admin1@example.com',
+        'admin2@example.com',
+      ]);
+    });
+
+    it('宛先が0件の配列の場合、送信せず、エラーにもならない', async () => {
+      await expect(
+        service.sendMail([], '件名', '本文'),
+      ).resolves.toBeUndefined();
+
+      expect(sendMailMock).not.toHaveBeenCalled();
+    });
+  });
 });
