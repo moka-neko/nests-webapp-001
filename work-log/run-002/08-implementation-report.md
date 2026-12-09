@@ -1,6 +1,6 @@
 # 実装報告（run-002）
 
-- この版は **C1〜C3**（手順7の前の準備）の分。C5 以降の節は、実装が進んだところで追記される。
+- この版は **C1〜C3**（手順7の前の準備）の節と、**C5 以降（手順8）の節**（末尾の「C5 以降」）。
 - 基準：`06-design.md`（第1版と第2版。第2版が優先）、`05-spec.md`
 
 ## C1〜C3 のコミット
@@ -89,3 +89,114 @@ push はしていない。
 
 - `ts-jest-29.4.md` K-02：ts-jest 29.4.11、typescript 5.9.3、jest 30.4.2（この開発リポジトリの版）でも、型の誤りのあるテスト（`const n: number = 'x'`）は jest では通り、`tsc --noEmit -p tsconfig.json` では TS2322 になった。記事の確かめた版の範囲（ts-jest 29.4.15、typescript 6.0.3）の外でも同じ。
 - `tsconfig.build.json`（NestJS の標準：`**/*spec.ts` を除く）では、テストの型は確かめられない。K-03 の「`tsc --noEmit -p <tsconfig>` を別に回す」は、`<tsconfig>` にテストを含むものを選ぶ必要がある。
+
+---
+
+# C5 以降（手順8：SPEC ごとの実装）
+
+- 基準：`05-spec.md`、`06-design.md`（第1版の「3. API と画面」「API一覧」「関数の形」と第2版。第2版が優先）、`07-test-list.md`（テストのコミット 46e0e61）
+- 作業ブランチ `nests-webapp-001/run-002`。**push はしていない**
+
+## C5 以降のコミット
+
+| 順 | SHA | 内容 | 仕様ID |
+| --- | --- | --- | --- |
+| C5 | 4990e8d | 確定面接日時があるとき、面接 URL の手入力（`PATCH …/meeting-url`）は「日時＋URL」の案内。`notifyMeeting` を3通知の並列送信（`runNotifications`）に | SPEC-004、005、006 |
+| C6 | da29f8d | 月曜リマインド：確定面接日時がある応募者を対象と人数から除く。運営 LINE とメールを `allSettled` で両方送り、1つでも送れたら記録 | SPEC-006、012 |
+| C7 | 5567047 | 生徒への確認メールに「受講希望回数: 週N回」。`students.service.spec.ts` の既存2件の期待値の変更（H-01 承認済み） | SPEC-010 |
+| C8 | 96161ff | 先生の詳細画面の面接 URL の登録欄を1つに（`TeacherDetailPage.tsx`） | SPEC-003 |
+| C9 | 592e982 | 先生の応募フォームに任意の「履歴書 URL」の欄（`apps/public/app/apply/teacher/page.tsx`） | SPEC-007、008 |
+| C10 | 5c1b367 | `docs/detailed-design.md` の `MAIL_FROM` の例 | SPEC-016 |
+| C11 | f054ee7 | `PATCH …/meeting-url` の Swagger の説明を、案内の出し分けに合わせる。同じファイルの prettier の指摘1行を整形 | SPEC-004、005 |
+| C12 | 0e1f4a2 | `docs/detailed-design.md`・`docs/screen-design.md` を統合後の機能に合わせる | SPEC-017 |
+
+SPEC-001・002・013 は C1（マージ）で済み、SPEC-011 は C1 のまま（変更なし）、SPEC-014 は C1 のまま（確かめだけ。下）、SPEC-015 は C2。
+
+## 変更したファイル（C5 以降）
+
+| ファイル | 内容 | 仕様ID |
+| --- | --- | --- |
+| `src/teachers/teachers.service.ts` | `updateMeetingUrl`：保存したあと、`interviewScheduledAt` があれば `notifyMeeting`（日時＋URL）、なければ `notifyMeetingUrlRegistered`（URL だけ）。`notifyMeeting`：メール・運営 LINE・応募者 LINE（連携済みのとき）を `runNotifications` に渡す | SPEC-004、005、006 |
+| `src/jobs/jobs.service.ts` | 共通の検索の結果から `interviewScheduledAt` のある応募者を除く。`Promise.allSettled` で LINE とメールを両方送る。失敗はログ。全部失敗なら最初の失敗を投げ、記録しない | SPEC-006、012 |
+| `src/notification/notification-templates.ts` | `buildStudentApplicationConfirmationBody(email, desiredLessonsPerWeek?)`：値があれば `受講希望回数: 週N回` の行 | SPEC-010 |
+| `src/mail/mail.service.ts` | `sendStudentApplicationConfirmation(email, desiredLessonsPerWeek?)` | SPEC-010 |
+| `src/students/students.service.ts` | 確認メールに `record.desiredLessonsPerWeek` を渡す | SPEC-010 |
+| `src/students/students.service.spec.ts` | 既存2件の期待値を `('suzuki@example.com', 2)` に。`mockStudent` に `desiredLessonsPerWeek: 2`、`create({…})` の2か所に `desiredLessonsPerWeek` を追記（型の誤り TS2345 が消えた） | SPEC-010（H-01） |
+| `src/teachers/teachers.controller.ts` | Swagger の説明、1行の整形 | SPEC-004、005 |
+| `apps/admin/src/pages/TeacherDetailPage.tsx` | 見出し「面接 URL の登録と通知」の欄1つ。発行ボタンは確定面接日時があるときだけ。説明文は有無で出し分け。確認のダイアログは1種類（`MEETING_CONFIRM_MESSAGE`）。メッセージは1か所。`manualMeetingUrl` と `meetingUrlError` の状態を消した | SPEC-003 |
+| `apps/public/app/apply/teacher/page.tsx` | 「履歴書 URL（任意）」（`type="url"`）。空なら送らず、入っていれば http/https か確かめる | SPEC-007、008 |
+| `docs/detailed-design.md` | 列・表（TeacherApplication、StudentApplication、WeeklyInterviewReminder）、ER 図、API #1・#3・#8・#11、新しい API #13〜#17、認証の表、LINE の通知種別、環境変数、`MAIL_FROM` | SPEC-016、017 |
+| `docs/screen-design.md` | 画面一覧と遷移図に ADM-14、PUB-02・03・04、ADM-05（面接 URL の登録欄）・06・07・08 | SPEC-017 |
+
+## テストの結果（C5 以降）
+
+実行した場所：`/home/user/nests-webapp-001`（HEAD 0e1f4a2）。
+
+| コマンド | 結果 |
+| --- | --- |
+| `npx prisma generate` | 成功 |
+| `npx jest` | **28ファイル・184件すべて成功**（C4 の時点で19件失敗していた新しいテストが全部通る。既存 147件も通る） |
+| `npx tsc --noEmit -p tsconfig.json`（`src/`・`test/` の行） | 誤りは `auth.service.spec.ts(142)` と `dev-seed.service.spec.ts`（47、61、71、81、91）の既存分だけ。`students.service.spec.ts` の64・86行目の誤りは消えた。新しい誤りなし |
+| `npx tsc -p tsconfig.build.json --noEmit` | 誤り 0 件 |
+| `npm run build:admin` | 成功 |
+| `npm run build:public` | 成功（Next.js） |
+| `npx eslint`（C5 以降で変えた `src/` の7ファイル、`apps/admin` の `TeacherDetailPage.tsx`、`apps/public` の `page.tsx`） | 指摘なし（`--fix` なし） |
+| e2e：`npm run test:e2e`（この環境の PostgreSQL 16 を `pg_ctlcluster 16 main start` で起動し、`app_test` を作り、CI と同じ環境変数で `npx prisma migrate deploy` のあと） | **2ファイル・18件すべて成功**。空の DB にマイグレーション4本が順に当たることも確認。確かめたあと PostgreSQL は止めた |
+| `python3 scripts/check-tests-unchanged.py /home/user/nests-webapp-001 origin/develop` | 「既存のテストの変更はありません」 |
+| 同 `… 46e0e61` | 「既存のテストの変更はありません」（test-writer のテストは書き換えていない。46e0e61 から変わった `*.spec.ts` は `students.service.spec.ts` だけ） |
+
+- 単体・APIテスト：184件中184件成功（e2e 18件中18件成功）
+- アーキテクチャテスト：作らない（設計第2版 B-01）。違反 0 件。依存の向きは、この run で新しい import を足していない（既存の import だけ）
+
+### 画面と動きの確かめ（`07-test-list.md` の「画面の確かめ方」）
+
+API（`node dist/main`、dev-seed あり）、`vite`（admin）、`next dev`（public）を起動し、headless の Chrome（puppeteer-core、一時の場所に入れた。リポジトリは変えていない）で確かめた。
+
+| 仕様ID | 確かめたこと | 結果 |
+| --- | --- | --- |
+| SPEC-003 | `grep -c "面接 URL の登録と通知"` = 1、旧い2つの見出し = 0、`<input` = 1、`manualMeetingUrl` = 0。API の呼び先は手入力が `…/meeting-url`（57行）、発行が `…/meeting`（80行） | 通った |
+| SPEC-003 | 確定面接日時ありの詳細画面：説明文に日時、発行ボタンと手入力の欄＋「URLを更新して通知」の両方が出る。確定面接日時なし：説明文は「URL だけを案内します」、編集画面へのリンクが出て、発行ボタンは出ない。確認のダイアログは「応募者と運営に面接 URL を案内します。よろしいですか？」の1種類（キャンセル・OK） | 通った |
+| SPEC-004・005 | 実 API で：確定面接日時ありに `PATCH …/meeting-url` → メールの件名「【面接日程のご案内】」＋運営 LINE「【面接URL発行】」、なしに → 「【面接URLのご案内】」＋「【面接URL登録】」。確定面接日時なしの `POST …/meeting` → 400 | 通った（メール・LINE は未設定のためログ出力のみ） |
+| SPEC-007 | 実際に応募フォームを送信：`resumeUrl` が DB に入る。`type="url"` の欄がある。履歴書のフォームの必須の欄の行は変えていない（`git diff` の `-` 行に `required` なし） | 通った |
+| SPEC-008 | 実画面の並び：基本情報 → 履歴書 → 履歴書 URL（任意）→ 質問事項 → 面接候補日（任意）→ 応募する。完了画面へ遷移した（`complete/page.tsx` はメールアドレス・LINE 登録のボタン・面接候補日を出す。変更なし） | 通った |
+| SPEC-009 | 実 API で：受講希望回数なしの生徒応募は 400、ありは 201。管理画面の生徒編集は「未入力」の選択肢あり | 通った。**ただし一覧は「—」（下の「人間に確認すること」）** |
+| SPEC-014 | 管理画面の見出し（`Layout.tsx`：「友達先生日本語会話教室 応募管理」）、タブ名（`index.html`：「友達先生日本語会話教室 管理画面」）、公開サイトのトップ（小見出し「友達先生日本語会話教室」＋見出し「応募フォーム」）、メールの差出人の既定（`mail.service.ts`：「友達先生日本語会話教室 <…>」） | 4か所とも SPEC-014 の文言 |
+
+## 将来のために足したもの
+
+なし。（`MEETING_CONFIRM_MESSAGE`（2つの確認のダイアログで共有）と `isHttpUrl`（履歴書 URL の確かめ）は、この run で使っている。）
+
+## 設計案になかった分岐
+
+| 場所 | 条件 | どう決めたか |
+| --- | --- | --- |
+| `JobsService.sendWeeklyInterviewReminder` | LINE もメールも失敗したとき、どちらのエラーを投げるか | 06 は「最初の失敗をそのまま投げる」。`allSettled` に渡した順（LINE、メール）の先頭、つまり LINE の失敗を投げる。07 の推測した点2のとおりテストはどちらでも通る |
+| `JobsService`（同上） | 失敗したものをどう残すか | 06 は「ログに残す」。失敗ごとに `logger.error` |
+| `TeacherDetailPage.tsx` | 説明文の「（メール・LINE）」 | 06 の表は固定の「メール・LINE」。serene の書き方（`lineUserId` があるときだけ「・LINE」）を残した。画面の表示だけで、送る内容は変わらない |
+| `TeacherDetailPage.tsx` | 発行済み（`meetingEventId` あり）のときの補足文 | serene の補足文（同じ予定の日時を更新し、同じURLで再通知する）を、説明文の末尾に残した |
+
+## 既存のテストの変更
+
+- 変更した：`src/students/students.service.spec.ts`。`create` の2件（「応募を作成し運営LINE通知と確認メールを送信する」「運営LINEが失敗しても確認メールは送信する」）の `sendStudentApplicationConfirmation` の期待値を `('suzuki@example.com')` → `('suzuki@example.com', 2)` に。`mockStudent` に `desiredLessonsPerWeek: 2` を追記し、`service.create({…})` の2か所に `desiredLessonsPerWeek: mockStudent.desiredLessonsPerWeek` を追記（型の誤りを直す）。人間の承認：H-01（2026-12-09、`work-log/approved-test-changes.txt` に記録済み、`06-design.md` 第2版 5）
+- 上以外の既存のテスト、test-writer の新しいテスト（46e0e61）は変更していない。reviewer が見る `git diff origin/develop` の、承認済み3ファイルで消えた行：`mail.service.from.spec.ts` の2行（C2）、`students.service.spec.ts` の期待値の2行（C7）、`teachers.service.spec.ts` の import の1行（serene 自身の変更、H-03）。これ以外に消えた行はない。
+
+## 本番に出したあとに確かめること
+
+なし。（C5 以降で、外のサービスが決める値・公開のアドレス・環境変数の値は新しく書いていない。`docs/detailed-design.md` の環境変数の表に足した `OPERATOR_NOTIFICATION_EMAILS`、`GOOGLE_*`、`INTERVIEW_DURATION_MINUTES` は、`.env.example` の既存の説明を書き写したもので、実際の値は書いていない。）
+
+## 推測した点（C5 以降）
+
+1. 確認メールの本文の形：`…応募を受け付けました。` の次の行（空行なし）に `受講希望回数: 週N回`。05 の SPEC-010 は「載せる」だけ。06 の R-05 のとおり、運営 LINE の書き方にそろえた。値がない、または 0 のときは行を出さない（運営 LINE の `if (desiredLessonsPerWeek)` と同じ）。
+2. 管理画面の細部（06 が implementer に任せたもの）：確認のダイアログの文（「応募者と運営に面接 URL を案内します。よろしいですか？」）、手入力欄のラベル「面接 URL を手入力する場合」、空の入力のメッセージ「面接 URL を入力してください」（develop の「Google Meet URL を入力してください」から変更）、手入力が成功したときのメッセージ（serene の発行の成功と同じ「面接URLを登録し、応募者と運営グループへ通知しました」）、ボタンの見た目（発行は青、手入力は白枠）。
+3. 状態の整理：06 は「develop の `meetingUrl…` 一式（手入力）を残す」と書いたが、「結果のメッセージを1か所に出す」ために、develop の `meetingUrlError` をやめて serene の `meetingError`・`meetingMessage` に一本化した（手入力と発行のどちらの成功・失敗も、欄の下の同じ2つの表示）。`meetingUrlInput`、`meetingUrlConfirmOpen`、`meetingUrlMutation` は残した。
+4. 公開フォームの履歴書 URL の欄の位置：履歴書の節の最後（本人希望記入欄のあと）。質問事項の前。06 の「基本の項目 → 履歴書の入力 → 履歴書 URL → 面接候補日」に合わせた（質問事項は C1 の並びのまま、履歴書 URL と面接候補日の間）。補足文「履歴書を公開しているページがある場合は、URL を入力してください。」は私の文。入っていれば http/https の URL か画面で確かめる（サーバーの `@IsUrl()` の再チェックは C1 のまま）。
+5. 設計書（SPEC-017）：06 の「R-07」の範囲に加えて、API #1 の表に `resume`（履歴書のフォーム入力）の1行、PUB-02 の表に `resume` の1行を足した（履歴書 URL が任意になる理由なので）。TeacherResume の表そのものは足していない。API の番号 #13〜#17 は私が振った（既存の最後が #12）。画面の番号 ADM-14 は、番号の振り直しを避けて最後に足した。`AGENTS.md`・`docs/deployment-aws-supabase.md` は変えていない（C1 で両側の節が並んでいる）。
+6. `docs/screen-design.md` の ADM-06 にあった「毎週月曜の運営 LINE は、応募者ごとにこの画面の URL を通知する」は、SPEC-002（通知の URL は1つ）と合わなかったので、「ADM-14 などからこの画面へ移る」に直した。
+7. `teachers.controller.ts` の Swagger の説明を直し、同じファイルの prettier の指摘が出ていた1行（`updateMeetingUrl` の呼び出し。develop から以前からある）を、変更したファイルの `eslint` を通すために整形した。
+8. e2e は、この環境にある PostgreSQL 16 を起動して回した（CI と同じ接続と環境変数）。`docs/framework/nestjs-prisma.md` には、この手順は書いていない（この環境固有で、CI が本物の確かめのため）。
+
+## 人間に確認すること（マネージャー経由）
+
+| # | 内容 | 選択肢 |
+| --- | --- | --- |
+| Q-A | SPEC-009 は「管理画面では『未入力』と出し、あとから入れられる」。C1（serene）の管理画面は、生徒の**編集**画面のセレクトでは「未入力」と出すが、**一覧**では受講希望回数が空のとき「—」と出す。06（3-4）は「C1 のまま」と書いたので変えていない。一覧も「未入力」にそろえるか | 1：一覧も「未入力」にする（`StudentsListPage.tsx` の1行。実装はすぐできる）／2：今のまま（一覧は「—」、編集は「未入力」） |

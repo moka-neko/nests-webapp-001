@@ -128,3 +128,12 @@
 - チームのナレッジ：ts-jest-29.4.md を足し、使ってみて分かったこと（tsconfig.build.json は spec を除く）を追記（agents-dev-team の作業ブランチ）
 - test-writer からの知らせ：students.service.spec.ts の型の誤り（TS2345、desiredLessonsPerWeek なし）は C5 の H-01 の変更で直す。SPEC-009 の後半（PUT であとから入れる）は serene の既存の動きでテストなし → レビューで未テストの分岐として見てもらう
 - 次にやること：implementer C5〜（手順8）→ runner → reviewer（opus：振り分け2）と balance-reviewer B
+
+## [implementer] C5〜C12（手順8：SPEC ごとの実装）
+- 開始の指示：設計案の C5 以降。SPEC-003〜012、014、016、017 を 06（第2版が優先）のとおり実装（API → データアクセス → 計算の順）。D-1 は「API を2つ残し、画面の欄は1つ」。H-01 で承認された `students.service.spec.ts` の2件の期待値の変更と、64・86行目の型の誤りの修正。test-writer のテスト（46e0e61）は書き換えない。push はしない
+- モデル：sonnet（定義の既定）
+- 読んだもの：05-spec.md、06-design.md（第1版と第2版）、07-test-list.md、08-implementation-report.md（C1〜C3 の節）、docs/framework/nestjs-prisma.md、work-log/approved-test-changes.txt、チームの 01〜05・07 の原則、knowledge.md、handoffs.md、work-log の README とひな形 08、既存の対象コード（teachers・jobs・students・mail・notification、管理画面・公開サイトの該当ページ、設計書・画面設計書）
+- 出したもの：C5 4990e8d（teachers.service）、C6 da29f8d（jobs.service）、C7 5567047（確認メールの受講希望回数と students.service.spec.ts）、C8 96161ff（詳細画面の欄1つ）、C9 592e982（履歴書 URL の欄）、C10 5c1b367（MAIL_FROM の例）、C11 f054ee7（Swagger の説明）、C12 0e1f4a2（設計書・画面設計書）。08-implementation-report.md の「C5 以降」の節
+- 確かめ：`npx jest` 28ファイル・184件すべて成功（C4 で失敗していた19件も通る）。`tsc -p tsconfig.build.json --noEmit` 0件。`tsc --noEmit -p tsconfig.json` の src/・test/ は既存の auth.service.spec.ts・dev-seed.service.spec.ts のみ（students.service.spec.ts の誤りは消えた）。`build:admin`・`build:public` 成功。変更したファイルの `eslint` 指摘なし。e2e（PostgreSQL 16 をこの環境で起動）18件成功。`check-tests-unchanged.py`（origin/develop、46e0e61）はどちらも「変更なし」。画面は API・vite・next dev を起動し、headless Chrome で詳細画面（確定面接日時あり・なし）、確認のダイアログ、応募フォームの並びと履歴書 URL の送信を確かめた
+- 差し戻し・質問：マネージャーへ Q-A（SPEC-009「未入力」の出し方：生徒の一覧は C1 で「—」、編集は「未入力」。06 は C1 のまま。一覧も「未入力」にそろえるか）。ほかに業務の判断が要る点はなかった
+- 困ったこと：（1）設計 3-1 の「develop の `meetingUrl…` 一式を残す」と「結果のメッセージを1か所に出す」が両立しない（develop の手入力側は `meetingUrlError`、serene の発行側は `meetingError`・`meetingMessage` と別の表示のため）。メッセージの状態を serene 側に一本化した（08 の推測した点3）。（2）改行コードが CRLF のファイル（TeacherDetailPage、teacher/page.tsx、students.service.ts、students.service.spec.ts、設計書2本）は、`prettier --write` が LF に変えてしまう（students.service.ts で起きて戻した）。変えるときは CRLF を保つ python で書き換えた。`docs/framework/nestjs-prisma.md` の「改行コード」の節に、prettier の注意を足すと役に立つ。（3）`teachers.controller.ts` に develop 由来の prettier 指摘が1行あり、変更したファイルの eslint を通すため整形した。（4）e2e は CI でしか回さない前提だったが、この環境に PostgreSQL 16 が入っていて回せた（手順は 08）
