@@ -103,3 +103,12 @@
 - 出したもの：06-design.md の「第2版（承認で採用された提案の反映）」。C3 はアーキテクチャテストなし・資料1本・CI は PR と develop・main への push。B-09 は一部採用（findWeeklyInterviews の確かめと SPEC-007 の2件を外し、ダイアログの出し分けをやめる。SPEC-009 の DTO のテストと SPEC-007 の1件は残す）。チェックのスクリプトの基準は origin/develop のまま（承認済みのファイルで除く）
 - 差し戻し・質問：なし（人間に聞くことなし）
 - 困ったこと：承認がファイル単位のため、承認済みの3ファイルの中のほかの行の削除をスクリプトが見なくなる。reviewer の目の確かめで補う形にした（スクリプトを行単位の承認に対応させるのは改善の候補）
+
+## [implementer] C1〜C3（手順7の前の準備）
+- 開始の指示：C1（serene のマージ）、C2（mail.service.from.spec.ts の期待値）、C3（docs/framework/nestjs-prisma.md と ci.yml）。push はしない。途中でマネージャーから追加：`docs/framework/nestjs-prisma.md` に ts-jest が型を見ない件を「使い方と参照だけ」書く（記事 `ts-jest-29.4.md` の K-02・K-03 を参照）
+- モデル：sonnet（定義の既定）
+- 読んだもの：06-design.md（第1版と第2版）、03-prototype-notes.md、approved-test-changes.txt、チームの `knowledge.md`・`knowledge/README.md`・`ts-jest-29.4.md`・`prisma-7.8-migrate-order.md`、ひな形 08
+- 出したもの：C1 bcd4494（マージ）、C2 dec5c14（mail.service.from.spec.ts の2行）、C3 b385a27（docs/framework/nestjs-prisma.md、ci.yml）、08-implementation-report.md（C1〜C3 の節）
+- 確かめ：C1 のあと `npx jest` は 145 件成功・2 件失敗（予告どおり）。C2 のあと 147 件すべて成功。`tsc -p tsconfig.build.json --noEmit` 0 件、`build:admin`・`build:public` 成功。`check-tests-unchanged.py … origin/develop` は変更なし。試しのマージ（a78ba81）との差は6ファイルの見た目・並びだけ（理由は 08）
+- 差し戻し・質問：なし（業務の判断が要る点はなかった）
+- 困ったこと：（1）マージの衝突の一部（TeacherDetailPage、teacher/page.tsx など）は、git の標準の衝突の塊が両側の別の場所の変更をまとめていて、塊ごとに「どちらを取る」では解けず、手で組み直した。`.gitattributes` がないため、行末だけの違いでぶつかる7ファイルは、行末をそろえてから3者マージして解いた。（2）マネージャーの指示「型は `tsc -p tsconfig.build.json --noEmit` で確かめる」は、`tsconfig.build.json` が spec を除くため、テストの型は見えない。資料には正しい確かめ方を書いた（08 の推測した点2、「使ってみて分かったこと」）。チームの記事 `ts-jest-29.4.md` の K-03 に「テストを含む tsconfig を選ぶ」の補足と、版の範囲の追記を提案する
