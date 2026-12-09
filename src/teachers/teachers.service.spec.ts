@@ -78,6 +78,27 @@ describe('TeachersService', () => {
   };
 
   beforeEach(async () => {
+    // SPEC-020（Q-018）：既存のテストの確定面接日時（2026-10-21）が過去にならないよう、
+    // 今の時刻を 2026-10-20 に固定する（Date だけを偽の時計にする）
+    jest.useFakeTimers({
+      now: new Date('2026-10-20T03:00:00.000Z'),
+      doNotFake: [
+        'nextTick',
+        'setImmediate',
+        'clearImmediate',
+        'setTimeout',
+        'clearTimeout',
+        'setInterval',
+        'clearInterval',
+        'queueMicrotask',
+        'hrtime',
+        'performance',
+        'requestAnimationFrame',
+        'cancelAnimationFrame',
+        'requestIdleCallback',
+        'cancelIdleCallback',
+      ],
+    });
     jest.clearAllMocks();
     lineServiceMock.pushMessageToGroup.mockResolvedValue(undefined);
     lineServiceMock.pushMessage.mockResolvedValue(undefined);
@@ -93,6 +114,10 @@ describe('TeachersService', () => {
     }).compile();
 
     service = module.get<TeachersService>(TeachersService);
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
   });
 
   it('should be defined', () => {

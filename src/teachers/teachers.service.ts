@@ -130,7 +130,9 @@ export class TeachersService {
     id: string,
     dto: UpdateTeacherMeetingUrlDto,
   ): Promise<TeacherApplicationResponseDto> {
-    await this.findOneOrFail(id);
+    const record = await this.findOneOrFail(id);
+    // SPEC-020：日時つきの案内になるのに確定面接日時が過去なら、保存の前にエラーにする
+    this.assertScheduledAtNotPast(record.interviewScheduledAt);
     const updated = await this.prisma.teacherApplication.update({
       where: { id },
       data: { meetingUrl: dto.meetingUrl },
@@ -227,6 +229,12 @@ export class TeachersService {
         '確定面接日時を保存してから面接URLを発行してください',
       );
     }
+    // SPEC-020：案内を送るとき（notify が true）だけ、確定面接日時が過去ならエラー（Q-019）。
+    // 保存の前、Google の予定を作る前に行う（Q-020）
+    const notify = dto.notify ?? true;
+    if (notify) {
+      this.assertScheduledAtNotPast(record.interviewScheduledAt);
+    }
 
     let meetingUrl = dto.meetingUrl;
     let meetingEventId = record.meetingEventId;
@@ -261,7 +269,7 @@ export class TeachersService {
 
     // 履歴書は変わらないので、取得済みの値を使う（serene-hopper 側のテストが update の引数を固定しているため include を付けない）
     const response = toResponse({ ...updated, resume: record.resume });
-    if (dto.notify ?? true) {
+    if (notify) {
       await this.notifyMeeting(response).catch((err: unknown) => {
         this.logger.error(
           'Failed to send interview meeting notifications',
@@ -277,6 +285,15 @@ export class TeachersService {
   async remove(id: string): Promise<void> {
     await this.findOneOrFail(id);
     await this.prisma.teacherApplication.delete({ where: { id } });
+  }
+
+  /** 確定面接日時が今より過去ならエラー（ちょうど今は過去でない）。日時がないときは何もしない（SPEC-020） */
+  private assertScheduledAtNotPast(interviewScheduledAt: Date | null): void {
+    if (interviewScheduledAt && interviewScheduledAt.getTime() < Date.now()) {
+      throw new BadRequestException(
+        '確定面接日時が過去になっています。日時を直してから面接URLを登録してください',
+      );
+    }
   }
 
   private resolveCandidateDates(dates: string[], now: Date): string[] {
