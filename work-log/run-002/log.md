@@ -8,3 +8,35 @@
 - 困ったこと：（1）窓口の経緯では #32 が develop 側とされていたが、実際は main と serene-hopper にあり develop にない。00 に事実として書いた。（2）今回は新しい業務ではなく「2つのブランチの統合」で、手順1〜3の形がそのまま合わない。手順1〜2（business-analyst）は両ブランチの機能を業務として並べて重なりを出し、手順3（implementer の作業A）は捨てるブランチで試しにマージしてぶつかった箇所の解き方を推測した点として出す、と読み替えた。両方とも入力は2つのブランチで互いに依存しないので、並べて呼ぶ。
 - 開発リポジトリに docs/framework/ がない（run-001 と同じ）。
 - 次にやること：business-analyst（01・02）と implementer 作業A（03、試しのマージ）を並べて呼ぶ。
+
+## [business-analyst] 業務の整理（手順1・2：業務一覧と CRUD マトリクス）
+- 開始の指示：マネージャーから。両ブランチ（develop と claude/serene-hopper-w8cv8g）の機能を業務として並べ、どちらにあるか・同じ業務を別のやり方で行っているところ、出口からさかのぼった CRUD マトリクス、不明点（人間の回答だけで決まるもの／決まらないもの）を出す。ファイルは書き換えず git で読むだけ
+- モデル：sonnet、effort high（定義の既定どおり。モデルの振り分けの一覧の番号なし）
+- 読んだもの：`docs/principles/business-analysis.md`、`handoffs.md`、`docs/work-log/README.md`、ひな形（01・02）、`work-log/run-002/00-assignment.md`、`work-log/run-001/`（05-spec、08-implementation-report、log）。git で：`git log`・`git show --stat`（d224a0e、4ea8d15、811b319、a7a262c、be9c771）、`git diff 271b8c2 / origin/main` と各ブランチの `prisma/schema.prisma`・`prisma/migrations/`・`src/teachers/*`・`src/jobs/*`・`src/google/*`・`src/mail/*`・`src/notification/*`・`src/students/*`・`src/webhooks/*`・`src/auth/*`・`src/line/*`・`apps/admin/*`・`apps/public/*`・`.github/workflows/deploy.yml`・`docs/deployment-aws-supabase.md`・`docs/google-meet-setup.md`・`infra/dev/weekly-interview-reminder.yml`・`AGENTS.md`・`.env.example`
+- 出したもの：`work-log/run-002/01-business-list.md`（業務 B-01〜B-21、ブランチ別の比較、教室名の文言の比較、状態変化、不明点 U-01〜U-29）、`work-log/run-002/02-crud-matrix.md`（出口 X-01〜X-19、マトリクス、「?」1件、入口、schema.prisma とマイグレーションの違い）
+- 差し戻し・質問：マネージャーへ。不明点は A（回答だけで決まる U-01〜U-05）、B（業務の判断が要る U-06〜U-20）、C（事実の確認 U-21〜U-29）に分けた。人間への確認が必要なのは B。特に U-07（面接URLの登録方法）、U-08（run-001 の反映要否とテスト `mail.service.from.spec.ts`）、U-13（develop のみの機能を残す前提）、U-15（履歴書URLの必須・任意）
+- 困ったこと：
+  - 資料が新しい業務の説明ではなくコードとコミットなので、「業務」は機能と画面・メール・通知から読み取った。決める根拠は、人間の記録ではなくコミットメッセージ（Claude が書いたもの）と docs のみ。U-05 などで「根拠はコミットメッセージだけ」と書いた
+  - ひな形の「run」の列は、この統合では全部「なし」になる。ブランチの区別（develop のみ／serene のみ／両方・同じ／両方・違う）をひな形に入れる場所がないので、01 に「ブランチ別の比較」の表を、02 のマトリクスに「ブランチ」の列とセルの「D:」「S:」の記号を足した（ひな形からの追加）
+  - 課題の「develop 側の #32」は、マネージャーの確認どおり実際は main と serene の側。`main` の #32 と serene の差（リマインドの文面・メール追加・EventBridge）は B-06 に分けて書いた
+  - serene は33ファイルで CRLF を LF に変換しているため、`git diff` で全行が変更に見える（`--ignore-cr-at-eol` で実際の変更が見える）。マネージャーの「26ファイルでぶつかる」に、改行コードの違いが含まれている可能性がある
+  - 「serene 優先」の読み方（重なるところだけか、develop のみの機能も消すか）は回答に書かれていない。U-13 で確認する形にした
+
+## [implementer] プロトタイプ（作業A：develop に claude/serene-hopper-w8cv8g を試しにマージ）
+- 開始の指示：マネージャーから。人間の回答「serene 優先。マージ後に run-001 の表示名の変更が必要なら反映、必要なければ無し」。git worktree で試しのマージを作り、ぶつかった26ファイルを解く。develop にしかない機能（#19 の Meet URL 手入力、LINE 導線、生徒の確認メール、管理者の追加・変更など）を残せるか試す。迷うものは決めずに推測した点へ。push しない。
+- モデル：sonnet 5.5（定義の既定どおり）
+- 読んだもの：00-assignment.md、run-001 の 05-spec.md・06-design.md・log.md、03 のひな形、docs/principles/knowledge.md、docs/knowledge/README.md の索引、両ブランチの差分（git diff、`--ignore-cr-at-eol`）
+- 出したもの：work-log/run-002/03-prototype-notes.md。試しのマージ：worktree `/tmp/claude-0/s/633519603790/scratchpad/proto-merge`、ブランチ `proto/run-002-merge`（コミット a78ba81、push なし）
+- 確認：npm ci、prisma generate、nest build、build:admin、build:public は成功。tsc は tsconfig.build.json で 0 件（最初の1件を直した）、ルートの tsconfig.json は apps/ の設定で元から失敗。jest は 147 件中 145 件成功、2 件失敗（run-001 の mail.service.from.spec.ts。serene の教室名を残したため。書き換えていない）。マイグレーション4本は PGlite 上で、空の DB・develop だけ当たった DB・main/serene だけ当たった DB の3通りで当たり、schema との差なし。起動して道筋と主な API を確認。
+- 差し戻し・質問：なし（推測した点 15 件、業務の判断「はい」4 件・「迷う」4 件を 03 に書いた。マネージャー経由で人間に聞く内容は P-01、P-02、P-07、P-08 と、P-03〜P-06）
+- 調査が必要（マネージャーへ）：Prisma 7.8 のマイグレーションの順番（日付の古い1本があとから当たる場合）、Google Calendar API v3／Meet の URL 発行、AWS EventBridge Scheduler → API destination（CloudFormation）。いずれもナレッジストアにない。
+- 困ったこと：（1）標準の `git merge` の26件のうち7件は行末（CRLF／LF）の違いだけで、`-Xignore-space-at-eol` で消える。serene が元々 CRLF のファイル29個を LF にして出していることが原因。（2）postgres ユーザーがスクラッチパッドに入れず、本物の PostgreSQL は使えなかった（PGlite で確認）。（3）teachers.service.spec.ts が serene 側で `update` の引数を固定していたため、`include` を付けられず、サービス側を合わせた。（4）`/home/user/nests-webapp-001` の作業ツリーは触っていない（untracked の 01-business-list.md、02-crud-matrix.md は別の担当のもの）。
+
+## [マネージャー] 01〜03 の確認と質問票
+- 開始の指示：（マネージャーの作業）business-analyst の 01・02、implementer 作業A の 03 を受け取り、04 を作る
+- モデル：opus（セッション。振り分け5）。business-analyst・implementer は定義の既定（sonnet、effort high）
+- 読んだもの：01-business-list.md、02-crud-matrix.md、03-prototype-notes.md
+- 出したもの：04-questions.md（Q-001〜Q-012）
+- 確認：01・02 はひな形の欄を埋め、不明点の一覧あり（U-01〜U-29）。03 は推測した点15件（業務の判断：はい4、迷う4）。完了の条件を満たすので差し戻しなし。試しのマージのブランチ proto/run-002-merge（a78ba81）はローカルだけで push していない（捨てる）
+- 困ったこと：（1）資料がコードとコミットだけで、人間が決めた記録がない。U の多くは「どちらを残すか」になった。（2）ひな形に「ブランチの区別」の欄がなく、担当が欄を足した。統合の run が今後もあるなら、ひな形に任意の欄を足すとよい。（3）調査が必要なもの3件（Prisma 7 のマイグレーションの順番、Google Calendar API の Meet 発行、EventBridge Scheduler）は、承認の判断に効くのは Q-002 の Meet 発行を残すかだけで、それも人間の回答で決まるため、質問と同じ報告で依頼し、回答は手順7の前までにそろえばよいとした。
+- 次にやること：窓口から Q-001〜Q-012 の回答が届いたら、再開手順 → 04 に回答を記録 → 05-spec.md を書いて仕様の確定を頼む。
