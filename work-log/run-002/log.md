@@ -229,3 +229,12 @@
 - 確かめ：`npx jest` 232件中220件成功、失敗12件は SPEC-020 の新しいテストだけ（想定どおり）。tsc（build・テスト）は既存の誤りだけ、`npm run build:admin` 成功、`src/jobs/jobs.service.ts` の eslint 指摘なし。既存のテストの変更なし。目視は DB がなく未実施（08 に書いた）
 - 差し戻し・質問：なし（業務の判断が要る点なし）。マネージャーへの連絡：管理画面の `StudentEditPage.tsx:37` に、変更の前からある eslint の指摘（`react-hooks/set-state-in-effect`）と、prettier の指摘が管理画面のファイルにある。今回は直していない
 - 困ったこと：画面の確かめ（目視）に、API と DB を起動する手順が `docs/framework/nestjs-prisma.md` にない。目視の確かめ方を 07 に書くなら、起動の手順（DB、seed、管理者のログイン）もあると確かめられる
+
+## [test-writer] Q-019・Q-020 の回答の分のテスト（07 第3版への追記）
+- 開始の指示：SPEC-020 の更新（Q-019：通知しない登録は過去でもエラーにしない、ちょうど今は過去でない、Q-020：エラーのときは何も変えない）のテストを足す。既存のテストには追記だけ。Q-018 の時計の準備は implementer が足す
+- 読んだもの：05-spec.md SPEC-020、04-questions.md Q-018〜Q-020、07-test-list.md 第3版、`teachers.service.spec.ts`、`teachers.service.ts` の `issueMeeting`、`docs/principles/06-testing.md`
+- 出したもの：テストのコミット `a392f52`（`teachers.service.spec.ts` に6件追記：ちょうど今2件、notify=false で過去 4件のうち保存2・通知なし2）。07 に「追記（Q-019・Q-020 の回答）」
+- 確かめ：`npx jest` 238件中 226件成功・12件失敗（第3版の SPEC-020 の12件のみ、想定どおり。新しい6件は今の実装で成功）。型・eslint・prettier 指摘なし。`check-tests-unchanged.py … bacfcd0`：変更なし
+- Q-020 は第3版（bacfcd0）のテストで確かめ済みのため足していない
+- 差し戻し・質問：なし。期待値を決められないケースなし
+- 次にやること：implementer（Q-018 の時計の準備の追記と SPEC-020。過去の確認は notify=false の POST …/meeting では行わない）

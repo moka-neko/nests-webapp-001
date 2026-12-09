@@ -332,3 +332,23 @@ SPEC-005 の「`issueMeeting` は確定面接日時がないと BadRequestExcept
 
 - 時計を固定するときは、`jest.useFakeTimers({ now, doNotFake: [Date 以外の全部] })` にすると `Date` だけが偽になり、`await`・`setTimeout`・NestJS の `Test.createTestingModule` に影響しない（jest 30、この版で確かめた）。外側の `beforeEach`（モジュールの作成）が先に走るので、内側の `beforeEach` で偽にすれば、モジュールの作成は本物の時計で行われる。`afterEach` で `jest.useRealTimers()` を忘れると、後ろのテストが影響を受ける。
 - 固定の日付を使うテストは、実装が「今」を見るようになった瞬間に古くなる。今の時刻を見る仕様（SPEC-020 のような）を足すときは、同じファイルの既存のテストの日付を先に確かめる。
+
+### 追記（Q-019・Q-020 の回答）
+
+テストのコミット：`a392f52`（`src/teachers/teachers.service.spec.ts` に6件を追記。既存の行は変えていない）。層：オーケストレーションのテスト（サービス、モックあり）。時計の固定は第3版の SPEC-020 の describe の準備（`now` = 2026-12-09T03:00:00Z）をそのまま使う。
+
+| 仕様ID | テスト | 期待値の根拠 | 今の実装での結果 |
+| --- | --- | --- | --- |
+| SPEC-020（ちょうど今） | `updateMeetingUrl`：確定面接日時が今と同じ（差0ミリ秒）のとき、エラーにならず日時＋URLのメールを送る | 「今より過去」→ 0ミリ秒は過去でない | 通る（今は過去を見ないため）。実装後も通る必要がある |
+| SPEC-020（ちょうど今） | `issueMeeting`：同上 | 同上 | 同上 |
+| SPEC-020・Q-019（1）：手入力 | `issueMeeting` に `{ meetingUrl, notify: false }`、確定面接日時が1日前のとき、エラーにならず面接URLを保存する | Q-019：通知しない登録はエラーにしない | 通る（今の notify=false の動き） |
+| 同：Google Meet | `issueMeeting` に `{ notify: false }`、1日前のとき、エラーにならず発行したURLを保存する | 同上 | 通る |
+| 同：手入力・通知 | 通知を1つも送らない（4つの通知のモックとも） | 「通知しない」 | 通る |
+| 同：Google Meet・通知 | 通知を1つも送らない | 同上 | 通る |
+
+- **Q-020（エラーのときは何も変えない）**：第3版の「面接URLを保存しない」3件・「Google の予定を作らない」1件で確かめ済み。足していない。
+- **期待値を決められなかったケース**：なし（第3版の「期待値を決められなかったケース」1・2 は、Q-019・SPEC-020 の更新で決まった。1 は上の notify=false の4件、2 は上の0ミリ秒の2件）。
+- **推測した点**：Google Meet で `notify: false` かつ過去の場合も、Q-019 の「通知しない登録はエラーにしない」に含めた（Google の予定は作る＝今の動き。予定を作るかどうかは確かめていない）。
+- **実行**：`npx jest` 238件中 226件成功・12件失敗。失敗は第3版の SPEC-020 の12件（実装待ち、想定どおり）で、新しい6件はすべて成功。型（`teachers.service.spec.ts` の誤り 0件）、eslint、prettier 指摘なし。
+- **実装後の注意**：実装が `notify === false` のときも過去を見て 400 にすると、上の4件が失敗する（Q-019 に反する）。過去の確認は「通知する（`notify ?? true`）ときだけ」。ただし `updateMeetingUrl`（PATCH）は常に通知するので、過去の確認は常にある。
+- **既存のテストの変更の確認**：`python3 scripts/check-tests-unchanged.py /home/user/nests-webapp-001 bacfcd0`（`/home/user/agents-dev-team` で実行）：既存のテストの変更なし。
