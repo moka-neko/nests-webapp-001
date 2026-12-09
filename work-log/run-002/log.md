@@ -193,3 +193,10 @@
 ## [マネージャー] CI の確認
 - PR #34（nests-webapp-001/run-002 → develop）を作成。CI「Verify application」が 5fe4285 で成功（https://github.com/moka-neko/nests-webapp-001/actions/runs/48282311116）。mergeable_state=clean
 - 次にやること：Q-014〜Q-017 の回答を待つ。変更が要らなければ、終わりの条件を確かめて develop にマージし、完了を報告する
+
+## [マネージャー] 再開（Q-014〜Q-017 の回答）
+- 開始の指示：窓口から人間の回答（2026-12-09）「おすすめで。」（Q-014 1、Q-015 2、Q-016 2、Q-017 2）
+- 再開の手順：開発リポジトリは手元にあり最新。agents-dev-team の main を取り込んだ（変更なし）
+- 出したもの：04 に回答を記録、05 に SPEC-018〜021 を追記
+- 判断：4件とも画面の表示・入力の確かめ・ログで、テーブルと API の形は変わらないので、設計案の第3版は作らず、05 の SPEC を基準に test-writer → implementer で進める。エラーの文言はテストで決めない（400 であることと、通知を送らないことを確かめる）
+- 次にやること：test-writer（SPEC-020・021 のテスト）→ implementer（SPEC-018〜021）→ reviewer（3回目、追加分だけ）→ CI → develop にマージ → 完了の報告
