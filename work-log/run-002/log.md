@@ -60,3 +60,30 @@
 - 人間（窓口経由、2026-12-09）：05「確定してください。」、Q-013「13は1で頼みます」
 - 出したもの：05-spec.md（確定、SPEC-007 に Q-013 を反映、未確定から外した）、04-questions.md に Q-013
 - 次にやること：designer（06、opus：振り分け1）→ balance-reviewer（10 の A）→ 設計案の承認を頼む
+
+## [designer] 設計案（手順6）
+- 開始の指示：run-002 の 06-design.md を作る。serene を作業ブランチでマージする段取りと衝突の方針、統合後のスキーマとマイグレーション、SPEC-003〜017 の API・画面、テストの方針、docs/framework・アーキテクチャテスト・CI の案、調査が必要なもの
+- モデル：opus、effort medium（定義の既定。振り分けの一覧の1）
+- 読んだもの：agents-dev-team の docs/principles（01〜05、07、table-design、workflow、knowledge、handoffs）、docs/knowledge/README.md と prisma-7.8-migrate-order・google-calendar-v3-meet・aws-eventbridge-scheduler-api-destination・github-actions-checkout-v7、docs/work-log/README.md とひな形 06。run-002 の 00、01、03、04、05、log.md。試しのマージ（a78ba81）の schema・マイグレーション・teachers/jobs/students のサービスとテスト・管理画面の詳細画面・.github/workflows。gh run list（CI の結果）
+- 出したもの：work-log/run-002/06-design.md（承認で決めること D-1〜D-5、人間に確認すること H-01〜H-03、調査が必要なこと T-01〜T-03）
+- 試したこと：（1）jest 30.4 で `toHaveBeenCalledWith(a)` は `(a, undefined)` の呼び出しでも失敗する（スクラッチパッドの使い捨てのテストで確認）。SPEC-010 で students.service.spec.ts の既存の期待値2件が合わなくなる根拠（H-01）。（2）`scripts/check-tests-unchanged.py` を試しのマージ（基準 e2ebd1e）に当てると、serene の import の1行（teachers.service.spec.ts）が「既存の行の変更」として出る（H-03）。（3）試しのマージで src/ 直下のフォルダ間の import に輪がなく、controller は prisma を import せず、common は外を import しない（アーキテクチャテストの3つのルールを今のコードが満たす）
+- 差し戻し・質問：H-01〜H-03（マネージャー経由で人間へ）。調査 T-01・T-02 は承認のあとでよい、T-03 は依頼しなくてよいと考える（マネージャーの判断）
+- 困ったこと：（1）今の CI（ci.yml・deploy.yml）は e2e だけで、unit テストが CI に入っていない。workflow.md の「技術の資料がないとき」は新しいプロジェクトを想定した書き方で、既存のプロジェクトでどこまで作るかは D-4 として人間に聞く形にした。（2）check-tests-unchanged.py の基準が origin/develop だと、マージで入る相手のブランチのテストの変更も「既存のテストの変更」に数える。統合の run では基準をマージのコミットにする手順が workflow.md にない（改善の候補）。（3）ecr-push.yml が push のたびに失敗している（範囲外として 06 の参考に書いた）
+
+## [balance-reviewer] 設計のやりすぎのレビュー（手順6、A）
+- 開始の指示：run-002 の 06-design.md が、仕様の規模（ブランチ1本の統合、検証環境は作り直す前提）に比べて重すぎないかを見る
+- モデル：定義の既定
+- 読んだもの：00-assignment.md、05-spec.md、06-design.md（API 一覧・関数の形の表は流し読み）、docs/principles/03-no-overbuild.md、docs/work-log/README.md と 10 のひな形（04-questions.md は見出しだけ）
+- 出したもの：work-log/run-002/10-balance-review.md（A の節、B-01〜B-10。全体の印象は「ちょうどよい〜やや重い」）
+- 差し戻し・質問：なし（指摘はすべて提案）。効くのは B-01・B-02・B-04・B-05・B-06
+- 困ったこと：なし
+
+## [マネージャー] 設計案とやりすぎのレビューの確認・承認の依頼
+- 開始の指示：（マネージャーの作業）06・10（A）を受け取り、設計案の承認を頼む
+- モデル：opus（セッション）。designer は opus（振り分け1、定義の既定）、balance-reviewer は定義の既定
+- 読んだもの：06-design.md（冒頭のまとめ、1、6、推測した点、人間に確認すること、調査）、10-balance-review.md
+- 出したもの：窓口への「設計案の承認」の報告
+- 確認：06 は完了の条件を満たす（テーブル定義・判断理由・持ち主・API・テストの方針・人間に確認すること・調査）。差し戻しなし
+- 判断：（1）H-03（serene 自身のテスト1行の変更）は、B-05 の言うとおり SPEC-001 の範囲とも読めるが、既存のテストの変更は人間に確認する決まり（CLAUDE.md 全員が守ること3）なので、H-01・H-02 とまとめて1回で聞く。（2）調査 T-01〜T-03 は承認の判断に効かないため、承認の回答（D-4 の範囲）を見てから依頼するか決める。（3）B-01・B-04・B-05・B-06 は「原則が合っていない候補」。返事を待たずに進めてよいので、run の完了の報告で原則の変更の依頼としてまとめて送る。
+- 困ったこと：06 が 58KB と長く、balance-reviewer が一部を流し読みにした。統合の run は SPEC が細かく、設計案が膨らむ。
+- 次にやること：承認の回答が届いたら、D・H の回答を 06 に記録（designer に第2版を頼むのは、採用された提案があるとき）→ implementer C1〜C3 → test-writer（C4、07）→ implementer（C5〜、08）→ runner → reviewer・balance-reviewer B
