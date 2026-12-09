@@ -1,8 +1,16 @@
-import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  Logger,
+  NotFoundException,
+} from '@nestjs/common';
 import { Prisma, TeacherApplicationStatus } from '@prisma/client';
+import { GoogleMeetService } from '../google/google-meet.service';
 import { LineService } from '../line/line.service';
 import { MailService } from '../mail/mail.service';
 import {
+  buildInterviewInvitationLineMessage,
+  buildOperatorInterviewInvitationMessage,
   buildOperatorMeetingUrlRegisteredMessage,
   buildOperatorTeacherApplicationMessage,
   buildTeacherHiredLineMessage,
@@ -11,6 +19,9 @@ import {
 } from '../notification/notification-templates';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateTeacherApplicationDto } from './dto/create-teacher.dto';
+import { InterviewCandidateWindowDto } from './dto/interview-candidate-window.dto';
+import { IssueMeetingDto } from './dto/issue-meeting.dto';
+import { WeeklyInterviewsResponseDto } from './dto/weekly-interviews-response.dto';
 import { UpdateTeacherApplicationDto } from './dto/update-teacher.dto';
 import { UpdateTeacherMeetingUrlDto } from './dto/update-teacher-meeting-url.dto';
 import { UpdateTeacherStatusDto } from './dto/update-teacher-status.dto';
@@ -19,6 +30,14 @@ import {
   TeacherResumeInputDto,
   TeacherResumeResponseDto,
 } from './dto/teacher-resume.dto';
+import {
+  getInterviewCandidateWindow as buildInterviewCandidateWindow,
+  getTokyoWeekDates,
+  isValidYmd,
+  normalizeEditableCandidateDates,
+  normalizeInterviewCandidateDates,
+} from './interview-calendar';
+import { findWeeklyInterviewApplications } from './weekly-interviews';
 
 type TeacherApplicationWithResume = Prisma.TeacherApplicationGetPayload<{
   include: { resume: true };
@@ -32,16 +51,30 @@ export class TeachersService {
     private readonly prisma: PrismaService,
     private readonly lineService: LineService,
     private readonly mailService: MailService,
+    private readonly googleMeetService: GoogleMeetService,
   ) {}
+
+  /** 応募フォームに表示する面接候補日（任意・1週間） */
+  getInterviewCandidateWindow(
+    now: Date = new Date(),
+  ): InterviewCandidateWindowDto {
+    return buildInterviewCandidateWindow(now);
+  }
 
   /** API #1: 先生の新規応募を受け付け、DBへ保存し通知を行う */
   async create(
     dto: CreateTeacherApplicationDto,
+    now: Date = new Date(),
   ): Promise<TeacherApplicationResponseDto> {
     const { resume, ...data } = dto;
+    const interviewCandidateDates = this.resolveCandidateDates(
+      dto.interviewCandidateDates ?? [],
+      now,
+    );
     const record = await this.prisma.teacherApplication.create({
       data: {
         ...data,
+        interviewCandidateDates,
         resume: resume ? { create: toResumeData(resume) } : undefined,
       },
       include: { resume: true },
@@ -109,31 +142,155 @@ export class TeachersService {
     return response;
   }
 
-  /** API #8: 先生の基本情報を更新する */
+  /** API #8: 先生の基本情報と面接日程を更新する */
   async update(
     id: string,
     dto: UpdateTeacherApplicationDto,
   ): Promise<TeacherApplicationResponseDto> {
     await this.findOneOrFail(id);
-    const { resume, ...data } = dto;
+    const {
+      resume,
+      interviewCandidateDates,
+      interviewScheduledAt,
+      ...rest
+    } = dto;
     const resumeData = resume ? toResumeData(resume) : undefined;
     const updated = await this.prisma.teacherApplication.update({
       where: { id },
       data: {
-        ...data,
+        ...rest,
         resume: resumeData
           ? { upsert: { create: resumeData, update: resumeData } }
           : undefined,
+        ...(interviewCandidateDates !== undefined
+          ? {
+              interviewCandidateDates: this.resolveEditableCandidateDates(
+                interviewCandidateDates,
+              ),
+            }
+          : {}),
+        ...(interviewScheduledAt !== undefined
+          ? {
+              interviewScheduledAt: interviewScheduledAt
+                ? new Date(interviewScheduledAt)
+                : null,
+            }
+          : {}),
       },
       include: { resume: true },
     });
     return toResponse(updated);
   }
 
+  /**
+   * 面接日程調整ページ用: 指定日（YYYY-MM-DD、省略時は今日）を含む週に
+   * 面接候補日がある選考中の応募者一覧
+   */
+  async findWeeklyInterviews(
+    week?: string,
+    now: Date = new Date(),
+  ): Promise<WeeklyInterviewsResponseDto> {
+    if (week !== undefined && !isValidYmd(week)) {
+      throw new BadRequestException(
+        'week は YYYY-MM-DD 形式で指定してください',
+      );
+    }
+    const base = week ? new Date(`${week}T12:00:00+09:00`) : now;
+    const weekDates = getTokyoWeekDates(base);
+    const applications = await findWeeklyInterviewApplications(
+      this.prisma,
+      weekDates,
+    );
+    return {
+      weekStart: weekDates[0],
+      weekEnd: weekDates[6],
+      applications: applications.map((application) => ({
+        ...toResponse(application),
+        earliestCandidateDate: application.earliestCandidateDate,
+      })),
+    };
+  }
+
+  /**
+   * 面接URLを発行（Google Meet）または手動登録し、応募者と運営へ通知する。
+   * 確定面接日時が保存されていることが前提。
+   */
+  async issueMeeting(
+    id: string,
+    dto: IssueMeetingDto,
+  ): Promise<TeacherApplicationResponseDto> {
+    const record = await this.findOneOrFail(id);
+    if (!record.interviewScheduledAt) {
+      throw new BadRequestException(
+        '確定面接日時を保存してから面接URLを発行してください',
+      );
+    }
+
+    let meetingUrl = dto.meetingUrl;
+    let meetingEventId = record.meetingEventId;
+    if (!meetingUrl) {
+      if (!this.googleMeetService.isConfigured()) {
+        throw new BadRequestException(
+          'Google Meet 連携が未設定です。面接URLを手動で入力してください',
+        );
+      }
+      try {
+        const result = await this.googleMeetService.createOrUpdateMeeting({
+          eventId: record.meetingEventId,
+          summary: `面接: ${record.nameKanji} 様`,
+          description: `友達先生日本語会話教室 先生応募の面接\n応募者: ${record.nameKanji}（${record.email}）`,
+          start: record.interviewScheduledAt,
+          attendeeEmail: record.email,
+        });
+        meetingUrl = result.meetingUrl;
+        meetingEventId = result.eventId;
+      } catch (err) {
+        this.logger.error('Failed to issue Google Meet URL', err);
+        throw new BadRequestException(
+          'Google Meet の URL 発行に失敗しました。時間をおいて再試行するか、URLを手動で入力してください',
+        );
+      }
+    }
+
+    const updated = await this.prisma.teacherApplication.update({
+      where: { id },
+      data: { meetingUrl, meetingEventId },
+    });
+
+    // 履歴書は変わらないので、取得済みの値を使う（serene-hopper 側のテストが update の引数を固定しているため include を付けない）
+    const response = toResponse({ ...updated, resume: record.resume });
+    if (dto.notify ?? true) {
+      await this.notifyMeeting(response).catch((err: unknown) => {
+        this.logger.error(
+          'Failed to send interview meeting notifications',
+          err,
+        );
+      });
+    }
+
+    return response;
+  }
+
   /** API #9: 指定した先生の応募データを削除する */
   async remove(id: string): Promise<void> {
     await this.findOneOrFail(id);
     await this.prisma.teacherApplication.delete({ where: { id } });
+  }
+
+  private resolveCandidateDates(dates: string[], now: Date): string[] {
+    const result = normalizeInterviewCandidateDates(dates, now);
+    if ('error' in result) {
+      throw new BadRequestException(result.error);
+    }
+    return result.dates;
+  }
+
+  private resolveEditableCandidateDates(dates: string[]): string[] {
+    const result = normalizeEditableCandidateDates(dates);
+    if ('error' in result) {
+      throw new BadRequestException(result.error);
+    }
+    return result.dates;
   }
 
   private async findOneOrFail(id: string) {
@@ -154,6 +311,7 @@ export class TeachersService {
       record.nameKanji,
       record.email,
       record.resumeUrl,
+      record.interviewCandidateDates,
     );
     await this.runNotifications([
       this.lineService.pushMessageToGroup(groupMessage),
@@ -162,6 +320,36 @@ export class TeachersService {
         record.id,
       ),
     ]);
+  }
+
+  private async notifyMeeting(
+    record: TeacherApplicationResponseDto,
+  ): Promise<void> {
+    if (!record.meetingUrl || !record.interviewScheduledAt) return;
+    const { nameKanji, interviewScheduledAt, meetingUrl } = record;
+    await this.mailService.sendTeacherInterviewInvitation(
+      record.email,
+      nameKanji,
+      interviewScheduledAt,
+      meetingUrl,
+    );
+    if (record.lineUserId) {
+      await this.lineService.pushMessage(
+        record.lineUserId,
+        buildInterviewInvitationLineMessage(
+          nameKanji,
+          interviewScheduledAt,
+          meetingUrl,
+        ),
+      );
+    }
+    await this.lineService.pushMessageToGroup(
+      buildOperatorInterviewInvitationMessage(
+        nameKanji,
+        interviewScheduledAt,
+        meetingUrl,
+      ),
+    );
   }
 
   private async notifyStatusChange(

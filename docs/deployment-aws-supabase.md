@@ -124,10 +124,23 @@ MAIL_PORT=587
 MAIL_SECURE=false
 MAIL_USER=<optional development value>
 MAIL_PASSWORD=<optional development value>
-MAIL_FROM=友達先生日本語会話教室応募管理 Dev <noreply@example.com>
+MAIL_FROM=友達先生日本語会話教室 Dev <noreply@example.com>
 PUBLIC_SITE_URL=https://dev-public.example.com
 TIMEREX_WEBHOOK_SECRET=<optional development value>
+CRON_SECRET=<random secret for the Monday interview reminder>
+ADMIN_APP_BASE_URL=https://dev-admin.example.com
+OPERATOR_NOTIFICATION_EMAILS=<optional, comma separated; defaults to admin users>
+GOOGLE_CLIENT_ID=<optional, see docs/google-meet-setup.md>
+GOOGLE_CLIENT_SECRET=<optional, see docs/google-meet-setup.md>
+GOOGLE_REFRESH_TOKEN=<optional, see docs/google-meet-setup.md>
+GOOGLE_CALENDAR_ID=primary
+GOOGLE_SEND_CALENDAR_INVITES=false
+INTERVIEW_DURATION_MINUTES=30
 ```
+
+Store `CRON_SECRET`, `GOOGLE_CLIENT_SECRET` and `GOOGLE_REFRESH_TOKEN` as
+App Runner secrets (Secrets Manager / SSM references) rather than plain
+environment variables where possible.
 
 Do not set `APPLICATION_API_KEY` if the public static site posts directly from
 the browser. A browser-visible API key is not a secret. If an application API
@@ -186,6 +199,7 @@ Set these in GitHub repository settings:
 | `DEV_APP_RUNNER_SERVICE_ARN` | Existing development App Runner service ARN |
 | `DEV_SUPABASE_DATABASE_URL` | Development Supabase pooled connection URL |
 | `DEV_SUPABASE_DIRECT_URL` | Development Supabase direct/session connection URL |
+| `DEV_CRON_SECRET` | Same value as `CRON_SECRET` on App Runner. Used by the weekly reminder schedule. If unset, that job is skipped with a warning |
 
 The GitHub workflow uses OIDC. Do not store long-lived AWS access keys.
 
@@ -197,6 +211,10 @@ The development GitHub OIDC role needs permissions for:
 - App Runner `StartDeployment`
 - S3 sync to the development site buckets
 - CloudFront invalidations for development distributions
+- The weekly interview reminder stack (CloudFormation, EventBridge, Scheduler,
+  the stack's own IAM roles and the connection secret). The exact policy is in
+  `infra/dev/github-oidc-scheduler-policy.json`; replace `ACCOUNT_ID` and attach
+  it to the role in `DEV_AWS_ROLE_TO_ASSUME` as an inline policy.
 
 Scope resources to development-only ECR, App Runner, S3, and CloudFront
 resources.
@@ -310,3 +328,87 @@ cp .env.example .env
 npm run docker:run
 curl http://localhost:3000/health
 ```
+
+## Monday interview reminder
+
+The API does not run a weekly job by itself. App Runner can restart or scale,
+so an in-process cron is not a reliable scheduler.
+
+The work is exposed as `POST /api/v1/jobs/weekly-interview-reminder`. The
+header `x-cron-secret` must match `CRON_SECRET`.
+
+### What the call does
+
+If at least one teacher application with status `PENDING` or `INTERVIEW` has
+an interview candidate date in the current Japan week (Monday-Sunday), it
+sends the following text to the operations LINE group and by email
+(`OPERATOR_NOTIFICATION_EMAILS`, or every admin user's email when unset):
+
+```text
+今週の面接日程を日曜日までに編集をお願いいたします。
+面接日程調整URL
+https://dev-admin.example.com/interviews?week=YYYY-MM-DD
+```
+
+The URL opens the admin "面接日程調整" page, where the operator picks the
+applicant and moves to that applicant's edit screen. A week with no targets
+sends nothing. A second call in the same week does not send again unless
+`?force=true`, so retries are safe.
+
+### Trigger on the development AWS account
+
+EventBridge Scheduler cannot target an EventBridge API destination directly,
+so the stack in `infra/dev/weekly-interview-reminder.yml` chains:
+
+```text
+EventBridge Scheduler  cron(0 9 ? * MON *)  Asia/Tokyo
+  -> custom event bus  <prefix>-jobs   (PutEvents)
+  -> rule              <prefix>-weekly-interview-reminder
+  -> API destination   POST {ApiBaseUrl}/api/v1/jobs/weekly-interview-reminder
+                       connection adds  x-cron-secret: <CronSecret>
+```
+
+There is no Lambda to deploy. The connection keeps the secret in AWS Secrets
+Manager (about USD 0.40/month); Scheduler, the rule and API destination
+invocations are negligible at one call per week.
+
+The `deploy-scheduler` job in `.github/workflows/deploy.yml` deploys the
+stack `juku-dev-weekly-interview-reminder` on every development deploy, after
+the API deploy. It reuses the GitHub OIDC role, so no IAM user or access key is
+needed. One-time setup:
+
+1. Attach `infra/dev/github-oidc-scheduler-policy.json` (with `ACCOUNT_ID`
+   replaced) to the OIDC deploy role:
+
+   ```bash
+   sed "s/ACCOUNT_ID/$(aws sts get-caller-identity --query Account --output text)/g" \
+     infra/dev/github-oidc-scheduler-policy.json > /tmp/scheduler-policy.json
+   aws iam put-role-policy \
+     --role-name <OIDC deploy role name> \
+     --policy-name weekly-interview-reminder-deploy \
+     --policy-document file:///tmp/scheduler-policy.json
+   ```
+
+2. Add the repository secret `DEV_CRON_SECRET` (same value as App Runner's
+   `CRON_SECRET`).
+3. Push to `develop` or run the workflow manually.
+
+When nothing changed, the deploy is a no-op (`--no-fail-on-empty-changeset`).
+To pause the reminder, disable the schedule in the console or set
+`ScheduleState=DISABLED` in the job's parameter overrides.
+
+Manual deploy, if ever needed (same parameters as the job):
+
+```bash
+aws cloudformation deploy \
+  --region ap-northeast-1 \
+  --stack-name juku-dev-weekly-interview-reminder \
+  --template-file infra/dev/weekly-interview-reminder.yml \
+  --capabilities CAPABILITY_IAM \
+  --parameter-overrides \
+    ApiBaseUrl=https://dev-api.example.com \
+    CronSecret="$CRON_SECRET"
+```
+
+A long-running host such as the production ConoHa VPS can use system cron and
+`curl` against the same endpoint instead.

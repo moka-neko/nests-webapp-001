@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { apiFetch } from '../lib/api';
-import { clearMfaToken, getMfaToken, setAccessToken } from '../lib/auth';
+import { clearMfaToken, getMfaToken, setAccessToken, consumeRedirectAfterLogin } from '../lib/auth';
 import type { LoginResponse } from '../lib/types';
 
 const DEFAULT_MFA_ERROR = '認証コードが正しくありません';
@@ -43,7 +43,7 @@ export function MfaPage() {
       if (res.accessToken) {
         setAccessToken(res.accessToken);
         clearMfaToken();
-        navigate('/');
+        navigate(consumeRedirectAfterLogin(), { replace: true });
       }
     } catch (err) {
       // ハードコードされた汎用メッセージではなく、サーバーが返す実際の

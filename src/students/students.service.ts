@@ -75,6 +75,7 @@ export class StudentsService {
       record.name,
       record.email,
       record.phoneNumber,
+      record.desiredLessonsPerWeek,
     );
     await this.runNotifications([
       this.lineService.pushMessageToGroup(message),

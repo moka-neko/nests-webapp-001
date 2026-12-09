@@ -17,12 +17,15 @@ model TeacherApplication {
   resumeUrl       String? // 旧形式（外部URL）。履歴書フォーム入力への移行に伴い任意化
   questions       String?
   status          TeacherApplicationStatus @default(PENDING)
-  lineDisplayName String? // LINEログイン後に追記
-  lineUserId      String? // LINEログイン後に追記
-  meetingUrl      String? // 管理画面登録または TimeRex Webhook 後に追記
-  submittedAt     DateTime                 @default(now())
-  updatedAt       DateTime                 @updatedAt
-  resume          TeacherResume?
+  lineDisplayName         String? // LINEログイン後に追記
+  lineUserId              String? // LINEログイン後に追記
+  meetingUrl              String? // 管理画面登録・TimeRex Webhook・Google Meet 発行のいずれかで追記
+  meetingEventId          String? // Google カレンダーの予定ID（Meet 発行時）
+  interviewCandidateDates String[]  @default([]) // 応募時に選んだ面接候補日（YYYY-MM-DD）
+  interviewScheduledAt    DateTime? // 運営が確定した面接日時
+  submittedAt             DateTime  @default(now())
+  updatedAt               DateTime  @updatedAt
+  resume                  TeacherResume?
 }
 
 // 先生応募の履歴書（フォームに直接入力された内容）
@@ -48,6 +51,14 @@ model TeacherResume {
   updatedAt      DateTime           @updatedAt
 }
 
+// 毎週月曜の面接日程リマインド送信記録（同一週の二重通知を避ける）
+model WeeklyInterviewReminder {
+  id             String   @id @default(uuid())
+  weekStart      String   @unique
+  applicantCount Int
+  sentAt         DateTime @default(now())
+}
+
 enum TeacherApplicationStatus {
   PENDING
   INTERVIEW
@@ -62,6 +73,7 @@ model StudentApplication {
   name        String
   phoneNumber String
   nationality String
+  desiredLessonsPerWeek Int? // 受講希望回数（週あたり）
   questions   String?
   submittedAt DateTime @default(now())
   updatedAt   DateTime @updatedAt
