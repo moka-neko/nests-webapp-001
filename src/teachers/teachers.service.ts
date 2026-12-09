@@ -122,7 +122,10 @@ export class TeachersService {
     return response;
   }
 
-  /** 面接用 Google Meet URL を登録し、メール/LINE通知を行う */
+  /**
+   * 面接URLを手入力で登録し、応募者と運営へ通知する。
+   * 確定面接日時が保存されていれば「日時＋URL」、なければ「URLだけ」の案内を送る。
+   */
   async updateMeetingUrl(
     id: string,
     dto: UpdateTeacherMeetingUrlDto,
@@ -135,7 +138,10 @@ export class TeachersService {
     });
 
     const response = toResponse(updated);
-    await this.notifyMeetingUrlRegistered(response).catch((err: unknown) => {
+    const notification = response.interviewScheduledAt
+      ? this.notifyMeeting(response)
+      : this.notifyMeetingUrlRegistered(response);
+    await notification.catch((err: unknown) => {
       this.logger.error('Failed to send meeting URL notifications', err);
     });
 
@@ -148,12 +154,8 @@ export class TeachersService {
     dto: UpdateTeacherApplicationDto,
   ): Promise<TeacherApplicationResponseDto> {
     await this.findOneOrFail(id);
-    const {
-      resume,
-      interviewCandidateDates,
-      interviewScheduledAt,
-      ...rest
-    } = dto;
+    const { resume, interviewCandidateDates, interviewScheduledAt, ...rest } =
+      dto;
     const resumeData = resume ? toResumeData(resume) : undefined;
     const updated = await this.prisma.teacherApplication.update({
       where: { id },
@@ -327,29 +329,34 @@ export class TeachersService {
   ): Promise<void> {
     if (!record.meetingUrl || !record.interviewScheduledAt) return;
     const { nameKanji, interviewScheduledAt, meetingUrl } = record;
-    await this.mailService.sendTeacherInterviewInvitation(
-      record.email,
-      nameKanji,
-      interviewScheduledAt,
-      meetingUrl,
-    );
-    if (record.lineUserId) {
-      await this.lineService.pushMessage(
-        record.lineUserId,
-        buildInterviewInvitationLineMessage(
-          nameKanji,
-          interviewScheduledAt,
-          meetingUrl,
-        ),
-      );
-    }
-    await this.lineService.pushMessageToGroup(
-      buildOperatorInterviewInvitationMessage(
+    const tasks: Promise<unknown>[] = [
+      this.mailService.sendTeacherInterviewInvitation(
+        record.email,
         nameKanji,
         interviewScheduledAt,
         meetingUrl,
       ),
-    );
+      this.lineService.pushMessageToGroup(
+        buildOperatorInterviewInvitationMessage(
+          nameKanji,
+          interviewScheduledAt,
+          meetingUrl,
+        ),
+      ),
+    ];
+    if (record.lineUserId) {
+      tasks.push(
+        this.lineService.pushMessage(
+          record.lineUserId,
+          buildInterviewInvitationLineMessage(
+            nameKanji,
+            interviewScheduledAt,
+            meetingUrl,
+          ),
+        ),
+      );
+    }
+    await this.runNotifications(tasks);
   }
 
   private async notifyStatusChange(
