@@ -200,3 +200,58 @@ API（`node dist/main`、dev-seed あり）、`vite`（admin）、`next dev`（p
 | # | 内容 | 選択肢 |
 | --- | --- | --- |
 | Q-A | SPEC-009 は「管理画面では『未入力』と出し、あとから入れられる」。C1（serene）の管理画面は、生徒の**編集**画面のセレクトでは「未入力」と出すが、**一覧**では受講希望回数が空のとき「—」と出す。06（3-4）は「C1 のまま」と書いたので変えていない。一覧も「未入力」にそろえるか | 1：一覧も「未入力」にする（`StudentsListPage.tsx` の1行。実装はすぐできる）／2：今のまま（一覧は「—」、編集は「未入力」） |
+
+---
+## 第2版（差し戻し理由：レビューの必須の指摘 R-01 ほか）
+
+差し戻し1回目。対応した指摘：09 の R-01（必須）・R-02（提案）、10 の B-13・B-14（やりすぎのレビューの提案）。
+
+### 直したもの
+
+| # | 場所 | 直し方 | 根拠 |
+| --- | --- | --- | --- |
+| R-01 | `src/teachers/teachers.service.ts` と `src/students/students.service.ts` の `runNotifications`（同じ形の private。マネージャーの判断で両方そろえた） | 失敗した通知を**すべて** `logger.error('Failed to send notification', reason)` で残してから、これまでどおり最初の失敗を投げる。呼び出し元（`.catch` でログに残し、API は成功を返す）は変えていない。`JobsService`（失敗ごとに `logger.error`）と扱いがそろった | 原則5（例外の握りつぶし）、原則4 |
+| R-02 | `docs/detailed-design.md:765` | 「面接URL登録」を実際の文面 `【面接URL登録】` に直した | 原則2（`notification-templates.ts:252`） |
+
+- 最初の失敗は、新しいログと呼び出し元のログの2回出る（呼び出し元の文言は「どの操作で失敗したか」を示すため残した）。2つ目以降は、新しいログで1回ずつ残る。
+- 改行コード：`students.service.ts`・`detailed-design.md` は CRLF のまま、`teachers.service.ts` は LF のまま（prettier --write は使っていない）。
+
+### B-13・B-14 への対応
+
+| # | 対応 | 理由 |
+| --- | --- | --- |
+| B-13（`isHttpUrl` と自前のエラー表示をやめ、`type="url"` とサーバーの検証に任せる） | **見送り** | 重複ではなく役割が違う。(1) ブラウザの `type="url"` は `ftp://` なども通し、サーバーの `@IsUrl()`（`create-teacher.dto.ts:65`）も既定で ftp を通すので、http/https だけを通す確かめは自前の関数だけが担っている。(2) サーバーの誤りを画面に出す仕組み（`fieldErrors`）は、`apps/public/lib/api.ts` の `parseFieldErrors` で class-validator の英語のメッセージ（「resumeUrl must be a URL address」）をそのまま欄に出すので、任せると公開フォームの利用者に英語の文が出る。(3) `isHttpUrl` は 08（C5 以降）の推測した点4で書いた、画面での確かめ（SPEC-007）の一部で、外すと画面の動きが変わる。直すなら DTO の `protocols` 指定とメッセージの日本語化を含む別の変更になり、この差し戻しの範囲を超える |
+| B-14（整形だけの変更を別コミットにする） | **見送り**（記録のみ） | コミットの履歴を作り直すことになり（push 前でも、reviewer が見た SHA が変わる）、得るものが差分数行の読みやすさだけ。整形は `eslint`（prettier のルール）を通すために入れたもので、戻すと eslint の指摘が出る。`ci.yml` の `on.push` は B-03 への対応でそのまま残す。balance-reviewer も「記録のみ」としている |
+
+どちらも既存のテストの変更は要らない（採らない理由は上のとおりで、テストとは別）。
+
+### 確かめ（この差し戻し）
+
+| 確かめ | 結果 |
+| --- | --- |
+| `npx jest` | 28ファイル・184件すべて成功（R-01 の前と同じ。既存・46e0e61 のテストは変えていない） |
+| `npx tsc -p tsconfig.build.json --noEmit` | エラーなし |
+| `npx tsc --noEmit -p tsconfig.json`（`src/`・`test/` の行） | `auth.service.spec.ts`・`dev-seed.service.spec.ts` の既存の型エラーだけ（origin/develop から変えていないファイル。この差し戻しで増減なし） |
+| `npx eslint`（変更した2つの `src/` ファイル） | 指摘なし |
+| 画面 | 触っていないので `npm run build:public` は実行していない |
+
+### test-writer への情報（R-01 のテストの観点）
+
+`teachers.service.spec.ts`・`students.service.spec.ts` に、次の観点を足すとよい（書いていない）。
+1. 通知のうち2つ以上が失敗したとき、`logger.error`（`Logger.prototype.error` のスパイ）が失敗の数だけ呼ばれる（呼び出し元の1回を含めると数がずれるので、`runNotifications` 由来の `'Failed to send notification'` の呼び出しで数える）。
+2. そのとき API（`create` など）は例外を投げずに成功を返す（これまでの動き）。
+3. 1つだけ失敗したときも、残りの通知は送られる（既存のテストが通っている）。
+
+### 将来のために足したもの
+
+なし。
+
+### 推測した点（第2版）
+
+1. R-01 で、最初の失敗が2回ログに出る（新しいログ＋呼び出し元の `.catch`）のを許した。重ならないようにするには、呼び出し元の `.catch` との役割を変える（`runNotifications` が投げない、など）必要があり、呼び出し元の動きを変えない指示に合わなかった。
+2. ログの文言 `Failed to send notification` は私の案（呼び出し元の文言は操作ごとに違い、`runNotifications` は操作を知らないため、短くした）。
+3. B-13・B-14 の見送りは私の判断（指示により1回だけのやり取り）。
+
+### 本番に出したあとに確かめること
+
+なし。

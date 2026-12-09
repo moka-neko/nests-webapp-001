@@ -160,3 +160,11 @@
 - 差し戻し：R-01 → implementer（レビューの必須の指摘の経路：1回目）。T-01〜T-05 → test-writer（未テストの分岐の経路：1回目）
 - 質問：Q-014〜Q-017 を窓口に送る。回答を待つ間に、技術的な差し戻しを先に進める（業務の判断に関わらないため）
 - 次にやること：implementer（R-01・R-02・B-13・B-14）→ test-writer（T-01〜T-05）→ runner → reviewer（2回目、定義の既定）。Q-014〜Q-017 の回答で変更が要れば implementer・test-writer に渡す
+
+## [implementer] 差し戻し1回目：R-01・R-02・B-13・B-14
+- 開始の指示：09 の R-01（必須）・R-02、10 の B-13・B-14。R-01 は teachers と students の `runNotifications` の両方をそろえる（マネージャーの判断）
+- 読んだもの：09-review.md、10-balance-review.md（B）、08（C5 以降）、`teachers.service.ts`・`students.service.ts` の該当部、`create-teacher.dto.ts`、`apps/public/lib/api.ts`・`teacher/page.tsx`
+- 出したもの：`runNotifications` を、失敗をすべて `logger.error` してから最初の失敗を投げる形に（2ファイル）、`docs/detailed-design.md:765` を `【面接URL登録】` に、08 に第2版を追記
+- 判断：B-13 見送り（`type="url"`・サーバーの `@IsUrl()` は ftp を通し、`fieldErrors` は英語のメッセージを出すため、自前の確かめが役割をもつ）。B-14 見送り（履歴の作り直しになり、eslint を通すための整形でもある）
+- 確かめ：jest 184件成功、tsc（build）エラーなし、tsc（tsconfig.json）は既存のテストの型エラーだけ、eslint 指摘なし
+- 困ったこと：なし

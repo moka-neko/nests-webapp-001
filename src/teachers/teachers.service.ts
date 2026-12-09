@@ -437,11 +437,15 @@ export class TeachersService {
   /** LINE 失敗でメール送信が落ちないよう、通知は独立して実行する */
   private async runNotifications(tasks: Promise<unknown>[]): Promise<void> {
     const results = await Promise.allSettled(tasks);
-    const firstRejected = results.find(
+    const rejected = results.filter(
       (result): result is PromiseRejectedResult => result.status === 'rejected',
     );
-    if (firstRejected) {
-      throw firstRejected.reason;
+    // 2つ目以降の失敗も残すため、投げる前に失敗をすべてログに出す
+    for (const result of rejected) {
+      this.logger.error('Failed to send notification', result.reason);
+    }
+    if (rejected.length > 0) {
+      throw rejected[0].reason;
     }
   }
 }
