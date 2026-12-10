@@ -1,5 +1,7 @@
+import { NotFoundException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
-import { AuthController } from './auth.controller';
+import type { Response } from 'express';
+import { AuthController, toLineLinkErrorUrl } from './auth.controller';
 import { AuthService } from './auth.service';
 
 describe('AuthController', () => {
@@ -8,9 +10,11 @@ describe('AuthController', () => {
   const authServiceMock = {
     getLineLoginUrl: jest.fn(),
     handleLineCallback: jest.fn(),
+    parseOAuthState: jest.fn(),
   };
 
   beforeEach(async () => {
+    jest.clearAllMocks();
     const module: TestingModule = await Test.createTestingModule({
       controllers: [AuthController],
       providers: [{ provide: AuthService, useValue: authServiceMock }],
@@ -21,5 +25,48 @@ describe('AuthController', () => {
 
   it('should be defined', () => {
     expect(controller).toBeDefined();
+  });
+
+  describe('toLineLinkErrorUrl', () => {
+    it('静的エクスポートの complete.html を error.html に差し替える', () => {
+      expect(
+        toLineLinkErrorUrl('https://example.com/line-link/complete.html'),
+      ).toBe('https://example.com/line-link/error.html');
+    });
+
+    it('パス末尾の complete を error に差し替える', () => {
+      expect(toLineLinkErrorUrl('https://example.com/line-link/complete')).toBe(
+        'https://example.com/line-link/error',
+      );
+    });
+  });
+
+  describe('lineCallback', () => {
+    const redirect = jest.fn();
+    const res = {
+      redirect,
+      json: jest.fn(),
+    } as unknown as Response;
+
+    it('失敗時はエラー画面へリダイレクトしemailを付与する', async () => {
+      authServiceMock.parseOAuthState.mockReturnValue({
+        email: 'yamada@example.com',
+        returnUrl: 'http://localhost:3001/line-link/complete',
+      });
+      authServiceMock.handleLineCallback.mockRejectedValue(
+        new NotFoundException('対象ユーザーが存在しない'),
+      );
+
+      await controller.lineCallback({ code: 'auth-code', state: 'state' }, res);
+
+      expect(redirect).toHaveBeenCalledTimes(1);
+      const calls = redirect.mock.calls as unknown as unknown[][];
+      const redirected = calls[0]?.[0];
+      expect(typeof redirected).toBe('string');
+      const url = new URL(String(redirected));
+      expect(url.pathname).toBe('/line-link/error');
+      expect(url.searchParams.get('email')).toBe('yamada@example.com');
+      expect(url.searchParams.get('status')).toBe('404');
+    });
   });
 });

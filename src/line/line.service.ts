@@ -1,8 +1,4 @@
-import {
-  BadRequestException,
-  Injectable,
-  Logger,
-} from '@nestjs/common';
+import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 
 export interface LineTokenResponse {
   access_token: string;
@@ -37,6 +33,69 @@ export class LineService {
     return process.env.LINE_REDIRECT_URI ?? '';
   }
 
+  private cachedAddFriendUrl: string | undefined;
+
+  /** 環境変数だけで組み立てられる友だち追加 URL */
+  get addFriendUrl(): string {
+    const explicit = process.env.LINE_ADD_FRIEND_URL?.trim();
+    if (explicit) {
+      return explicit;
+    }
+
+    return this.toAddFriendUrl(process.env.LINE_OA_BASIC_ID);
+  }
+
+  private toAddFriendUrl(basicId?: string | null): string {
+    const trimmed = basicId?.trim();
+    if (!trimmed) {
+      return '';
+    }
+    const normalized = trimmed.startsWith('@') ? trimmed : `@${trimmed}`;
+    return `https://line.me/R/ti/p/${normalized}`;
+  }
+
+  /**
+   * 友だち追加 URL。env が空なら Messaging API の Bot 情報から basicId を取る。
+   */
+  async resolveAddFriendUrl(): Promise<string> {
+    const fromEnv = this.addFriendUrl;
+    if (fromEnv) {
+      return fromEnv;
+    }
+    if (this.cachedAddFriendUrl !== undefined) {
+      return this.cachedAddFriendUrl;
+    }
+    this.cachedAddFriendUrl = await this.fetchAddFriendUrlFromBotInfo();
+    return this.cachedAddFriendUrl;
+  }
+
+  private async fetchAddFriendUrlFromBotInfo(): Promise<string> {
+    if (!this.isMessagingConfigured()) {
+      return '';
+    }
+
+    try {
+      const response = await fetch('https://api.line.me/v2/bot/info', {
+        headers: { Authorization: `Bearer ${this.accessToken}` },
+      });
+      if (!response.ok) {
+        this.logger.warn(`LINE bot info failed: ${response.status}`);
+        return '';
+      }
+      const body = (await response.json()) as { basicId?: string };
+      const url = this.toAddFriendUrl(body.basicId);
+      if (!url) {
+        this.logger.warn('LINE bot info did not include basicId');
+      }
+      return url;
+    } catch (error) {
+      this.logger.warn(
+        `LINE bot info error: ${error instanceof Error ? error.message : error}`,
+      );
+      return '';
+    }
+  }
+
   isOAuthConfigured(): boolean {
     return Boolean(this.channelId && this.channelSecret);
   }
@@ -50,13 +109,27 @@ export class LineService {
     email: string,
     redirectUri?: string,
     returnUrl?: string,
+    applicationId?: string,
   ): string {
     const uri = redirectUri ?? this.defaultRedirectUri;
     const clientId = this.channelId || 'DUMMY';
 
-    const state = returnUrl
-      ? Buffer.from(JSON.stringify({ email, returnUrl })).toString('base64url')
-      : email;
+    const statePayload: {
+      email: string;
+      returnUrl?: string;
+      applicationId?: string;
+    } = { email };
+    if (returnUrl) {
+      statePayload.returnUrl = returnUrl;
+    }
+    if (applicationId) {
+      statePayload.applicationId = applicationId;
+    }
+
+    const state =
+      returnUrl || applicationId
+        ? Buffer.from(JSON.stringify(statePayload)).toString('base64url')
+        : email;
 
     const params = new URLSearchParams({
       response_type: 'code',
@@ -64,20 +137,34 @@ export class LineService {
       redirect_uri: uri,
       scope: 'openid profile',
       state,
+      // 公式アカウント連携済みなら、認可後に友だち追加画面を出す（旧 GAS 相当）
+      bot_prompt: 'aggressive',
     });
 
     return `https://access.line.me/oauth2/v2.1/authorize?${params.toString()}`;
   }
 
   /** state パラメータからメールアドレスと returnUrl を復元する */
-  parseOAuthState(state: string): { email: string; returnUrl?: string } {
+  parseOAuthState(state: string): {
+    email: string;
+    returnUrl?: string;
+    applicationId?: string;
+  } {
     const decoded = decodeURIComponent(state);
     try {
       const parsed = JSON.parse(
         Buffer.from(decoded, 'base64url').toString('utf8'),
-      ) as { email?: string; returnUrl?: string };
+      ) as {
+        email?: string;
+        returnUrl?: string;
+        applicationId?: string;
+      };
       if (parsed.email) {
-        return { email: parsed.email, returnUrl: parsed.returnUrl };
+        return {
+          email: parsed.email,
+          returnUrl: parsed.returnUrl,
+          applicationId: parsed.applicationId,
+        };
       }
     } catch {
       // legacy: state is plain email
@@ -139,6 +226,34 @@ export class LineService {
     };
   }
 
+  /**
+   * LINE Login チャネルに公式アカウントをリンクしている場合、
+   * ユーザーがその公式アカウントと友だちかを返す。
+   * 未リンクや API 失敗時は undefined（コールバックは継続する）。
+   */
+  async getFriendshipStatus(
+    userAccessToken: string,
+  ): Promise<boolean | undefined> {
+    try {
+      const response = await fetch('https://api.line.me/friendship/v1/status', {
+        headers: { Authorization: `Bearer ${userAccessToken}` },
+      });
+
+      if (!response.ok) {
+        this.logger.warn(`LINE friendship status failed: ${response.status}`);
+        return undefined;
+      }
+
+      const body = (await response.json()) as { friendFlag?: boolean };
+      return body.friendFlag;
+    } catch (error) {
+      this.logger.warn(
+        `LINE friendship status error: ${error instanceof Error ? error.message : error}`,
+      );
+      return undefined;
+    }
+  }
+
   /** LINE Push メッセージを送信する */
   async pushMessage(to: string, message: string): Promise<void> {
     if (!this.isMessagingConfigured() || !to) {
@@ -159,7 +274,10 @@ export class LineService {
     });
 
     if (!response.ok) {
-      this.logger.error(`LINE push failed: ${response.status}`);
+      const detail = await response.text().catch(() => '');
+      this.logger.error(
+        `LINE push failed: ${response.status} to=${to} ${detail}`.trim(),
+      );
       throw new Error(`LINE push message failed: ${response.status}`);
     }
   }

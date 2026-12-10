@@ -12,6 +12,9 @@ import {
 } from '../lib/format';
 import type { TeacherApplication, TeacherStatus } from '../lib/types';
 
+const MEETING_CONFIRM_MESSAGE =
+  '応募者と運営に面接 URL を案内します。よろしいですか？';
+
 export function TeacherDetailPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
@@ -19,6 +22,11 @@ export function TeacherDetailPage() {
   const [newStatus, setNewStatus] = useState<TeacherStatus | ''>('');
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [meetingUrlInput, setMeetingUrlInput] = useState('');
+  const [meetingUrlConfirmOpen, setMeetingUrlConfirmOpen] = useState(false);
+  const [meetingOpen, setMeetingOpen] = useState(false);
+  const [meetingError, setMeetingError] = useState('');
+  const [meetingMessage, setMeetingMessage] = useState('');
 
   const { data, isLoading, error } = useQuery({
     queryKey: ['teachers', id],
@@ -40,6 +48,51 @@ export function TeacherDetailPage() {
       queryClient.invalidateQueries({ queryKey: ['teachers'] });
       setConfirmOpen(false);
       setNewStatus('');
+    },
+  });
+
+  const meetingUrlMutation = useMutation({
+    mutationFn: (meetingUrl: string) =>
+      apiFetch<TeacherApplication>(
+        `/api/v1/teachers/applications/${id}/meeting-url`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify({ meetingUrl }),
+        },
+      ),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['teachers'] });
+      setMeetingUrlConfirmOpen(false);
+      setMeetingUrlInput('');
+      setMeetingError('');
+      setMeetingMessage('面接URLを登録し、応募者と運営グループへ通知しました');
+    },
+    onError: (err: Error) => {
+      setMeetingUrlConfirmOpen(false);
+      setMeetingMessage('');
+      setMeetingError(err.message || '面接URLの登録に失敗しました');
+    },
+  });
+
+  const meetingMutation = useMutation({
+    mutationFn: () =>
+      apiFetch<TeacherApplication>(
+        `/api/v1/teachers/applications/${id}/meeting`,
+        {
+          method: 'POST',
+          body: JSON.stringify({}),
+        },
+      ),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['teachers'] });
+      setMeetingOpen(false);
+      setMeetingError('');
+      setMeetingMessage('面接URLを登録し、応募者と運営グループへ通知しました');
+    },
+    onError: (err: Error) => {
+      setMeetingOpen(false);
+      setMeetingMessage('');
+      setMeetingError(err.message);
     },
   });
 
@@ -66,6 +119,29 @@ export function TeacherDetailPage() {
   const handleStatusChange = () => {
     if (!newStatus || newStatus === data.status) return;
     setConfirmOpen(true);
+  };
+
+  const handleMeetingUrlSubmit = () => {
+    const trimmed = meetingUrlInput.trim();
+    if (!trimmed) {
+      setMeetingMessage('');
+      setMeetingError('面接 URL を入力してください');
+      return;
+    }
+    try {
+      const url = new URL(trimmed);
+      if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+        setMeetingMessage('');
+        setMeetingError('http または https の URL を入力してください');
+        return;
+      }
+    } catch {
+      setMeetingMessage('');
+      setMeetingError('有効な URL を入力してください');
+      return;
+    }
+    setMeetingError('');
+    setMeetingUrlConfirmOpen(true);
   };
 
   return (
@@ -101,16 +177,20 @@ export function TeacherDetailPage() {
           <Field label="年齢" value={String(data.age)} />
           <Field label="勤務希望場所" value={data.workLocation} />
           <Field
-            label="履歴書"
+            label="履歴書 URL（旧形式）"
             value={
-              <a
-                href={data.resumeUrl}
-                target="_blank"
-                rel="noreferrer"
-                className="text-blue-600 hover:underline"
-              >
-                {data.resumeUrl}
-              </a>
+              data.resumeUrl ? (
+                <a
+                  href={data.resumeUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="text-blue-600 hover:underline"
+                >
+                  {data.resumeUrl}
+                </a>
+              ) : (
+                '—'
+              )
             }
           />
           <Field
@@ -120,6 +200,56 @@ export function TeacherDetailPage() {
           />
         </dl>
       </div>
+
+      {data.resume && (
+        <div className="mb-6 rounded-lg border border-slate-200 bg-white p-6">
+          <h2 className="mb-4 text-lg font-medium">履歴書</h2>
+          <div className="flex flex-col gap-6 sm:flex-row">
+            <div className="shrink-0">
+              {data.resume.photoUrl ? (
+                <a href={data.resume.photoUrl} target="_blank" rel="noreferrer">
+                  <img
+                    src={data.resume.photoUrl}
+                    alt={`${data.nameKanji} の顔写真`}
+                    className="h-40 w-32 rounded border border-slate-200 object-cover"
+                  />
+                </a>
+              ) : (
+                <div className="flex h-40 w-32 items-center justify-center rounded border border-dashed border-slate-300 bg-slate-50 text-xs text-slate-400">
+                  写真なし
+                </div>
+              )}
+            </div>
+            <dl className="grid flex-1 gap-3 sm:grid-cols-2">
+              <Field label="生年月日" value={data.resume.birthDate ?? '—'} />
+              <Field label="性別" value={data.resume.gender ?? '—'} />
+              <Field label="電話番号" value={data.resume.phoneNumber ?? '—'} />
+              <Field label="郵便番号" value={data.resume.postalCode ?? '—'} />
+              <Field
+                label="現住所"
+                value={data.resume.address ?? '—'}
+                className="sm:col-span-2"
+              />
+              <Field
+                label="最寄り駅"
+                value={data.resume.nearestStation ?? '—'}
+                className="sm:col-span-2"
+              />
+            </dl>
+          </div>
+          <div className="mt-6 space-y-4">
+            <HistoryList label="学歴" entries={data.resume.education} />
+            <HistoryList label="職歴" entries={data.resume.workHistory} />
+            <HistoryList label="免許・資格" entries={data.resume.qualifications} />
+          </div>
+          <dl className="mt-6 grid gap-3">
+            <Field label="志望動機" value={data.resume.motivation ?? '—'} />
+            <Field label="自己PR" value={data.resume.selfPromotion ?? '—'} />
+            <Field label="趣味・特技" value={data.resume.hobbies ?? '—'} />
+            <Field label="本人希望記入欄" value={data.resume.requests ?? '—'} />
+          </dl>
+        </div>
+      )}
 
       <div className="rounded-lg border border-slate-200 bg-white p-6">
         <h2 className="mb-4 text-lg font-medium">選考・連携情報</h2>
@@ -157,11 +287,81 @@ export function TeacherDetailPage() {
                   {data.meetingUrl}
                 </a>
               ) : (
-                '—'
+                '未登録'
               )
             }
           />
         </dl>
+
+        <div className="mb-6 border-t border-slate-100 pt-6">
+          <h3 className="mb-2 text-sm font-medium">面接 URL の登録と通知</h3>
+          {data.interviewScheduledAt ? (
+            <p className="mb-3 text-sm text-slate-500">
+              確定面接日時 {formatDateTime(data.interviewScheduledAt)}{' '}
+              で、応募者（メール
+              {data.lineUserId ? '・LINE' : ''}）と運営グループLINEに日時と URL
+              を案内します。
+              {data.meetingEventId &&
+                ' 発行済みの Google Meet の予定は、再発行すると日時を更新し、同じURLで再通知します。'}
+            </p>
+          ) : (
+            <p className="mb-3 text-sm text-slate-500">
+              確定面接日時がないため、応募者には URL だけを案内します。Google Meet
+              の発行には、
+              <Link
+                to={`/teachers/${id}/edit#interview`}
+                className="text-blue-600 hover:underline"
+              >
+                編集画面
+              </Link>
+              で確定面接日時を保存してください。
+            </p>
+          )}
+          {data.interviewScheduledAt && (
+            <button
+              type="button"
+              onClick={() => setMeetingOpen(true)}
+              disabled={meetingMutation.isPending}
+              className="mb-3 rounded bg-blue-600 px-4 py-2 text-sm text-white hover:bg-blue-700 disabled:opacity-50"
+            >
+              {data.meetingEventId
+                ? 'Google Meet URL を再発行して通知'
+                : 'Google Meet URL を発行して通知'}
+            </button>
+          )}
+          <div className="flex flex-wrap items-end gap-3">
+            <div className="min-w-[280px] flex-1">
+              <label htmlFor="meeting-url" className="mb-1 block text-sm font-medium">
+                面接 URL を手入力する場合
+              </label>
+              <input
+                id="meeting-url"
+                type="url"
+                value={meetingUrlInput}
+                onChange={(e) => {
+                  setMeetingUrlInput(e.target.value);
+                  if (meetingError) setMeetingError('');
+                }}
+                placeholder="https://meet.google.com/xxx-xxxx-xxx"
+                className="w-full rounded border border-slate-300 px-3 py-2 text-sm"
+              />
+            </div>
+            <button
+              type="button"
+              onClick={handleMeetingUrlSubmit}
+              disabled={meetingUrlMutation.isPending}
+              className="rounded border border-slate-300 px-4 py-2 text-sm hover:bg-slate-50 disabled:opacity-50"
+            >
+              {data.meetingUrl ? 'URLを更新して通知' : 'URLを登録して通知'}
+            </button>
+          </div>
+          {meetingMessage && (
+            <p className="mt-2 text-sm text-green-700">{meetingMessage}</p>
+          )}
+          {meetingError && (
+            <p className="mt-2 text-sm text-red-600">{meetingError}</p>
+          )}
+        </div>
 
         <div className="flex flex-wrap items-end gap-3">
           <div>
@@ -207,12 +407,58 @@ export function TeacherDetailPage() {
       />
 
       <ConfirmDialog
+        open={meetingUrlConfirmOpen}
+        message={MEETING_CONFIRM_MESSAGE}
+        loading={meetingUrlMutation.isPending}
+        onConfirm={() => meetingUrlMutation.mutate(meetingUrlInput.trim())}
+        onCancel={() => setMeetingUrlConfirmOpen(false)}
+      />
+
+      <ConfirmDialog
+        open={meetingOpen}
+        message={MEETING_CONFIRM_MESSAGE}
+        loading={meetingMutation.isPending}
+        onConfirm={() => meetingMutation.mutate()}
+        onCancel={() => setMeetingOpen(false)}
+      />
+
+      <ConfirmDialog
         open={deleteOpen}
         message="この応募を削除します。よろしいですか？"
         loading={deleteMutation.isPending}
         onConfirm={() => deleteMutation.mutate()}
         onCancel={() => setDeleteOpen(false)}
       />
+    </div>
+  );
+}
+
+function HistoryList({
+  label,
+  entries,
+}: {
+  label: string;
+  entries: { yearMonth: string; description: string }[] | null;
+}) {
+  return (
+    <div>
+      <p className="text-sm text-slate-500">{label}</p>
+      {entries && entries.length > 0 ? (
+        <table className="mt-1 w-full text-sm">
+          <tbody>
+            {entries.map((entry, index) => (
+              <tr key={index} className="border-b border-slate-100">
+                <td className="w-28 py-1 pr-4 text-slate-500">
+                  {entry.yearMonth}
+                </td>
+                <td className="py-1">{entry.description}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : (
+        <p className="mt-1 text-sm">—</p>
+      )}
     </div>
   );
 }

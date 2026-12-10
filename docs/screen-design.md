@@ -135,6 +135,9 @@ VITE_API_BASE_URL=https://api.example.com
 | ADM-09 | アカウント設定 | `/settings` | JWT 必須 |
 | ADM-10 | MFA セットアップ | `/settings/mfa/setup` | JWT 必須 |
 | ADM-11 | MFA 無効化 | `/settings/mfa/disable` | JWT 必須 |
+| ADM-12 | 管理者ユーザー一覧 | `/settings/users` | JWT 必須 |
+| ADM-13 | 管理者ユーザー追加 | `/settings/users/new` | JWT 必須 |
+| ADM-14 | 面接日程調整 | `/interviews` | JWT 必須 |
 
 ---
 
@@ -157,9 +160,11 @@ flowchart LR
     TOP --> SF
     TF -->|POST 成功| TC
     SF -->|POST 成功| SC
-    TC --> LINE
+    TC -->|画面の CTA| LINE
+    TC -->|確認メールのリンク| LINE
     LINE -->|API リダイレクト| LC
     LINE -->|失敗| LE
+    LE -->|もう一度試す| LINE
 ```
 
 ### 4.2 管理画面
@@ -176,6 +181,9 @@ flowchart TB
     SE[ADM-08 生徒編集]
     SET[ADM-09 設定]
     MFA_SETUP[ADM-10 MFAセットアップ]
+    USERS[ADM-12 管理者一覧]
+    USER_NEW[ADM-13 管理者追加]
+    INT[ADM-14 面接日程調整]
 
     LOGIN -->|mfaRequired=true| MFA
     LOGIN -->|mfaRequired=false| DASH
@@ -183,12 +191,17 @@ flowchart TB
     DASH --> TL
     DASH --> SL
     DASH --> SET
+    DASH --> USERS
+    DASH --> INT
+    INT -->|担当する応募者を選ぶ| TE
     TL --> TD
     TD --> TE
     TD -->|ステータス変更| TD
     SL --> SE
     SET --> MFA_SETUP
     SET --> ADM-11
+    SET --> USERS
+    USERS --> USER_NEW
 ```
 
 ---
@@ -293,9 +306,12 @@ x-api-key: <APPLICATION_API_KEY>
 | `nameKatakana` | お名前（カタカナ） | ✅ | text | 空不可 |
 | `age` | 年齢 | ✅ | number | 18〜80 の整数 |
 | `workLocation` | 勤務希望場所 | ✅ | text | 空不可 |
-| `resumeUrl` | 履歴書 URL | ✅ | url | URL 形式（Google Drive 等） |
+| `resume` | 履歴書（顔写真、生年月日、性別、電話番号、郵便番号、現住所、最寄り駅、学歴・職歴・免許資格、志望動機、自己PR、趣味・特技、本人希望） | — | フォーム入力 | 任意項目（履歴書の欄は上記のとおり。入力した項目だけ送る） |
+| `resumeUrl` | 履歴書 URL（任意） | — | url | 任意。入力するなら http/https の URL 形式。空なら送らない |
 | `questions` | 質問事項 | — | textarea | 任意 |
 | `interviewCandidateDates` | 面接候補日 | — | checkbox（複数） | 任意。`GET /api/v1/teachers/applications/interview-candidate-dates` が返す 7 日（月曜〜日曜）だけ選択可。未選択でも送信できる |
+
+並びは、基本情報 → 履歴書（フォーム入力）→ 履歴書 URL → 質問事項 → 面接候補日 → 個人情報の同意 → 送信。
 | — | 個人情報の取り扱いに同意する | ✅ | checkbox | 送信前チェック必須（UI のみ。API には送らない） |
 
 #### 送信ボタン
@@ -311,9 +327,9 @@ x-api-key: <APPLICATION_API_KEY>
 | 項目 | 内容 |
 |------|------|
 | API | なし（直前 POST のレスポンスを表示） |
-| 表示データ | `id`, `submittedAt`, `email` |
-| CTA | 「LINE と連携する」→ PUB-06（メールアドレスをクエリで渡す） |
-| 補足文 | 確認メール送信の案内（API 側で送信済み） |
+| 表示データ | `id`, `submittedAt`, `email`, `interviewCandidateDates`（選んだ面接候補日。なければ「未選択」） |
+| CTA | 「LINEで選考連絡を受け取る」→ PUB-06（メールアドレスをクエリで渡す） |
+| 補足文 | 確認メール送信の案内。`PUBLIC_SITE_URL` 設定時はメールにも同じ LINE 登録リンクを掲載 |
 
 ---
 
@@ -332,6 +348,7 @@ x-api-key: <APPLICATION_API_KEY>
 | `name` | 氏名 | ✅ | text | 空不可 |
 | `phoneNumber` | 電話番号 | ✅ | tel | 空不可 |
 | `nationality` | 国籍 | ✅ | text または select | 空不可 |
+| `desiredLessonsPerWeek` | 受講希望回数（週あたり） | ✅ | select | 週1〜7回（整数 1〜7） |
 | `questions` | 質問・相談内容 | — | textarea | 任意 |
 
 ---
@@ -340,8 +357,9 @@ x-api-key: <APPLICATION_API_KEY>
 
 | 項目 | 内容 |
 |------|------|
-| 表示データ | `id`, `submittedAt`, `name` |
+| 表示データ | `id`, `submittedAt`, `name`, `email` |
 | CTA | トップへ戻る |
+| 補足文 | 確認メール送信の案内 |
 
 ---
 
@@ -351,17 +369,18 @@ x-api-key: <APPLICATION_API_KEY>
 
 | 項目 | 内容 |
 |------|------|
-| 前提 | 先生応募完了後、応募時のメールアドレスを保持 |
-| 操作 | 「LINE で連携する」ボタン |
+| 前提 | 先生応募完了後、または確認メールのリンク。応募時のメールアドレスをクエリで保持 |
+| 操作 | 「LINEで続ける」ボタンのみ。友だち追加ボタンは出さない（認可中の `bot_prompt=aggressive` に任せる） |
 | 遷移 | ブラウザを `GET /api/v1/auth/line/login?email={email}&userType=teacher` へ遷移（API が LINE 認証画面へ 302 リダイレクト） |
 
 #### PUB-07: LINE 連携完了
 
 | 項目 | 内容 |
 |------|------|
-| 表示タイミング | LINE コールバック後、フロントエンドへ戻す URL を `redirectUri` で指定した場合 |
-| 表示データ | `LineCallbackResponseDto.message`, `lineDisplayName` |
-| 備考 | 現状 API のコールバックは JSON を返す。UX 向上のため、コールバック後に公開サイトの完了ページへリダイレクトするラッパーを検討 |
+| 表示タイミング | LINE コールバック後、フロントエンドへ戻す URL を `returnUrl` で指定した場合 |
+| 表示データ | `LineCallbackResponseDto.message`, `lineDisplayName`, `friendFlag`, `addFriendUrl` |
+| CTA | 友だち未追加（`friendFlag` が true でない）場合のみ公式 LINE 友だち追加ボタン。追加済みなら完了メッセージのみ |
+| 備考 | 認可時に `bot_prompt=aggressive` で友だち追加画面も出す。完了画面の友だち追加は未追加時のフォールバック |
 
 #### PUB-08: LINE 連携エラー
 
@@ -369,6 +388,8 @@ x-api-key: <APPLICATION_API_KEY>
 |------|----------------|
 | 400 | 認証に失敗しました。もう一度お試しください |
 | 404 | 応募情報が見つかりません。応募時のメールアドレスをご確認ください |
+
+`email` クエリがある場合は「もう一度試す」で PUB-06 へ戻る。なければトップへ。
 
 ---
 
@@ -491,7 +512,7 @@ x-api-key: <APPLICATION_API_KEY>
 | お名前（カタカナ） | `nameKatakana` | ADM-06 で編集 |
 | 年齢 | `age` | ADM-06 で編集 |
 | 勤務希望場所 | `workLocation` | ADM-06 で編集 |
-| 履歴書 | `resumeUrl` | 外部リンク |
+| 履歴書 URL | `resumeUrl` | 外部リンク（任意。ない場合は「—」） |
 | 質問事項 | `questions` | 読み取り専用表示 |
 
 **選考・連携情報**
@@ -503,7 +524,26 @@ x-api-key: <APPLICATION_API_KEY>
 | LINE userId | `lineUserId` | 読み取り専用 |
 | 面接候補日 | `interviewCandidateDates` | 未選択は「—」 |
 | 確定面接日時 | `interviewScheduledAt` | 日本時間で表示。未設定は「—」 |
-| 面接 URL | `meetingUrl` | あれば外部リンク |
+| 面接 URL | `meetingUrl` | あれば外部リンク。なければ「未登録」 |
+
+**面接 URL の登録と通知**（「選考・連携情報」の下の欄。**欄は1つ**）
+
+| 項目 | 内容 |
+|------|------|
+| 見出し | 「面接 URL の登録と通知」 |
+| 手入力 | URL の入力欄 ＋ 「URLを登録して通知」（登録済みなら「URLを更新して通知」）→ 確認ダイアログ → `PATCH /api/v1/teachers/applications/{id}/meeting-url`。入力の確かめ：空でない、http/https、URL の形 |
+| Google Meet の発行 | 「Google Meet URL を発行して通知」（発行済みなら「再発行して通知」）→ 確認ダイアログ → `POST /api/v1/teachers/applications/{id}/meeting`（本文 `{}`）。**確定面接日時があるときだけ**出す |
+| 確認ダイアログ | 1種類：「応募者と運営に面接 URL を案内します。よろしいですか？」（どちらの案内を送るかは画面では分けない） |
+| 結果の表示 | 成功・失敗のメッセージを欄の下の1か所に出す |
+
+確定面接日時の有無による違い（どちらの案内を送るかは、API が確定面接日時を見て決める：`docs/detailed-design.md` API #13）
+
+| | 確定面接日時あり | 確定面接日時なし |
+|--|----------------|----------------|
+| 説明文 | 「確定面接日時 ○○ で、応募者（メール・LINE）と運営グループLINEに日時と URL を案内します」 | 「確定面接日時がないため、応募者には URL だけを案内します。Google Meet の発行には、編集画面で確定面接日時を保存してください」（編集画面 `/teachers/:id/edit#interview` へのリンク） |
+| 発行ボタン | 出す | 出さない |
+| 手入力 | 出す | 出す |
+| 応募者への案内 | 日時＋URL（メール、LINE 連携済みなら LINE） | URL だけ（メール、LINE 連携済みなら LINE） |
 
 #### ステータス変更（インライン操作）
 
@@ -546,13 +586,13 @@ x-api-key: <APPLICATION_API_KEY>
 | `nameKatakana` | ✅ |
 | `age` | ✅ |
 | `workLocation` | ✅ |
-| `resumeUrl` | ✅ |
+| `resumeUrl` | ✅（旧形式・任意） |
 | `questions` | ✅ |
 | `interviewCandidateDates` | ✅（日付の追加・削除。応募時の表示期間外も可） |
 | `interviewScheduledAt` | ✅（日本時間の日時。空欄でクリア） |
 | `email` | ❌（表示のみ） |
 
-面接日程の編集欄には `id="interview"` を付ける。毎週月曜の運営 LINE は、応募者ごとにこの画面の URL（`/teachers/:id/edit#interview`）を通知する。
+面接日程の編集欄には `id="interview"` を付ける。ADM-14（面接日程調整）の「編集」・「編集画面へ」と、ADM-05 の説明文のリンクが、この画面（`/teachers/:id/edit#interview`）へ移る。
 
 成功後: ADM-05 へ戻る
 
@@ -573,6 +613,9 @@ x-api-key: <APPLICATION_API_KEY>
 | メール | `email` |
 | 電話番号 | `phoneNumber` |
 | 国籍 | `nationality` |
+| 受講希望回数 | `desiredLessonsPerWeek` |
+
+受講希望回数は「週N回」と出す。空（以前の応募）は「未入力」（編集画面と同じ）。
 
 行クリック → ADM-08（インライン編集またはモーダルでも可）
 
@@ -584,6 +627,24 @@ x-api-key: <APPLICATION_API_KEY>
 |------|------|
 | API | `PUT /api/v1/students/applications/{id}` |
 | 削除 | `DELETE /api/v1/students/applications/{id}`（確認ダイアログ必須） |
+| 受講希望回数 | `desiredLessonsPerWeek`：セレクト（「未入力」、週1〜7回）。以前の応募は「未入力」で、あとから入れられる |
+
+---
+
+### ADM-14: 面接日程調整
+
+| 項目 | 内容 |
+|------|------|
+| API | `GET /api/v1/teachers/applications/weekly-interviews?week=YYYY-MM-DD`（`docs/detailed-design.md` API #15） |
+| パス | `/interviews`（毎週月曜の運営向け通知 URL `/interviews?week=YYYY-MM-DD` の遷移先。通知の URL は1つ） |
+| 認証 | JWT Bearer |
+
+| 要素 | 内容 |
+|------|------|
+| 週の切り替え | 「前の週」「次の週」「今週に戻る」 |
+| 担当する応募者 | セレクト（氏名と最も早い候補日）＋「編集画面へ」→ ADM-06（`#interview`） |
+| 一覧の列 | 氏名（→ ADM-05）、ステータス、面接候補日、確定面接日時（なければ「未確定」）、面接 URL（「発行済み」「未発行」）、編集 |
+| 対象 | その週に面接候補日がある未選考・面接実施の応募者。確定面接日時がある応募者も表示する（毎週月曜のリマインドの対象は、確定面接日時がない応募者だけ） |
 
 ---
 
@@ -594,8 +655,8 @@ x-api-key: <APPLICATION_API_KEY>
 | 項目 | 内容 |
 |------|------|
 | API | `GET /api/v1/admin/me` |
-| 表示 | `name`, `email`, `totpEnabled` |
-| 操作 | TOTP 有効化 → ADM-10 / TOTP 無効化 → ADM-11 |
+| 表示・編集 | `name`, `email`（現在のパスワードで保存）。パスワード変更は任意 |
+| 操作 | プロフィール保存 / TOTP 有効化 → ADM-10 / TOTP 無効化 → ADM-11 / 管理者ユーザー管理 → ADM-12 |
 
 #### ADM-10: MFA セットアップ
 
@@ -610,6 +671,23 @@ x-api-key: <APPLICATION_API_KEY>
 |------|------|
 | API | `POST /api/v1/admin/mfa/disable` |
 | 入力 | `password`, `code`（6 桁） |
+
+### ADM-12: 管理者ユーザー一覧
+
+| 項目 | 内容 |
+|------|------|
+| API | `GET /api/v1/admin/users` |
+| 表示 | `name`, `email`, `totpEnabled`, `createdAt` |
+| 操作 | 管理者を追加 → ADM-13 |
+
+### ADM-13: 管理者ユーザー追加
+
+| 項目 | 内容 |
+|------|------|
+| API | `POST /api/v1/admin/users` |
+| 入力 | `name`, `email`, `password`, パスワード確認 |
+| バリデーション | パスワード 8 文字以上、確認一致、メール重複時は 409 |
+| 成功後 | ADM-12 へ戻る |
 
 ---
 
@@ -639,9 +717,12 @@ x-api-key: <APPLICATION_API_KEY>
 | ADM-07 | 生徒一覧 | GET | `/api/v1/students/applications` | JWT |
 | ADM-08 | 生徒更新 | PUT | `/api/v1/students/applications/{id}` | JWT |
 | ADM-08 | 生徒削除 | DELETE | `/api/v1/students/applications/{id}` | JWT |
+| ADM-09 | プロフィール更新 | PATCH | `/api/v1/admin/me` | JWT |
 | ADM-10 | MFA セットアップ | POST | `/api/v1/admin/mfa/setup` | JWT |
 | ADM-10 | MFA 有効化 | POST | `/api/v1/admin/mfa/enable` | JWT |
 | ADM-11 | MFA 無効化 | POST | `/api/v1/admin/mfa/disable` | JWT |
+| ADM-12 | 管理者一覧 | GET | `/api/v1/admin/users` | JWT |
+| ADM-13 | 管理者追加 | POST | `/api/v1/admin/users` | JWT |
 
 ---
 

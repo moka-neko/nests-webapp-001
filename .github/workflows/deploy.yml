@@ -127,7 +127,7 @@ jobs:
           ECR_REGISTRY: ${{ steps.login-ecr.outputs.registry }}
         run: |
           IMAGE_URI="$ECR_REGISTRY/$ECR_REPOSITORY"
-          docker build \
+          bash scripts/aws/docker-build-with-retry.sh \
             --tag "$IMAGE_URI:${GITHUB_SHA}" \
             --tag "$IMAGE_URI:latest" \
             .
@@ -137,7 +137,51 @@ jobs:
       - name: Start App Runner deployment
         run: |
           : "${APP_RUNNER_SERVICE_ARN:?Set DEV_APP_RUNNER_SERVICE_ARN repository secret}"
-          aws apprunner start-deployment --service-arn "$APP_RUNNER_SERVICE_ARN"
+          # 直前のデプロイが進行中だと start-deployment は
+          # "isn't in RUNNING state" で失敗する。RUNNING になるまで待って再試行する。
+          OPERATION_ID=""
+          for i in $(seq 1 40); do
+            STATUS=$(aws apprunner describe-service \
+              --service-arn "$APP_RUNNER_SERVICE_ARN" \
+              --query 'Service.Status' \
+              --output text)
+            echo "App Runner status: ${STATUS} (attempt ${i}/40)"
+            if [ "$STATUS" = "RUNNING" ]; then
+              if OPERATION_ID=$(aws apprunner start-deployment \
+                --service-arn "$APP_RUNNER_SERVICE_ARN" \
+                --query OperationId \
+                --output text); then
+                break
+              fi
+              echo "start-deployment failed; retrying after another RUNNING wait"
+            fi
+            sleep 15
+          done
+          if [ -z "$OPERATION_ID" ]; then
+            echo "Timed out waiting to start App Runner deployment"
+            exit 1
+          fi
+          echo "Started App Runner operation ${OPERATION_ID}"
+          # start-deployment は非同期。すぐ /health を叩くと旧イメージのまま成功してしまう。
+          for i in $(seq 1 40); do
+            OP_STATUS=$(aws apprunner list-operations \
+              --service-arn "$APP_RUNNER_SERVICE_ARN" \
+              --query "OperationSummaryList[?Id=='${OPERATION_ID}'].Status | [0]" \
+              --output text)
+            echo "App Runner operation ${OPERATION_ID}: ${OP_STATUS} (attempt ${i}/40)"
+            case "$OP_STATUS" in
+              SUCCEEDED)
+                exit 0
+                ;;
+              FAILED|ROLLBACK_FAILED)
+                echo "App Runner deployment failed with status ${OP_STATUS}"
+                exit 1
+                ;;
+            esac
+            sleep 15
+          done
+          echo "Timed out waiting for App Runner operation ${OPERATION_ID}"
+          exit 1
 
       - name: Smoke test API
         run: |
@@ -146,11 +190,77 @@ jobs:
             exit 0
           fi
           curl --fail --retry 10 --retry-delay 15 "$API_BASE_URL/health"
+          # 未認証なら 401。404 は旧イメージのままであることを示す。
+          users_ok=0
+          me_ok=0
+          for i in $(seq 1 20); do
+            users_status=$(curl -sS -o /dev/null -w "%{http_code}" "$API_BASE_URL/api/v1/admin/users" || true)
+            me_status=$(curl -sS -o /dev/null -w "%{http_code}" -X PATCH \
+              -H "Content-Type: application/json" \
+              -d '{"name":"smoke","currentPassword":"password123"}' \
+              "$API_BASE_URL/api/v1/admin/me" || true)
+            echo "attempt ${i}/20: GET /admin/users=${users_status:-curl-error} PATCH /admin/me=${me_status:-curl-error}"
+            [ "$users_status" = "401" ] && users_ok=1
+            [ "$me_status" = "401" ] && me_ok=1
+            if [ "$users_ok" = "1" ] && [ "$me_ok" = "1" ]; then
+              echo "admin users and profile endpoints are available"
+              exit 0
+            fi
+            sleep 15
+          done
+          echo "admin endpoints did not become available (users_ok=${users_ok} me_ok=${me_ok})"
+          exit 1
+
+  deploy-scheduler:
+    name: Deploy development weekly interview reminder schedule
+    runs-on: ubuntu-latest
+    needs: deploy-api
+    env:
+      AWS_ROLE_TO_ASSUME: ${{ secrets.DEV_AWS_ROLE_TO_ASSUME }}
+      CRON_SECRET: ${{ secrets.DEV_CRON_SECRET }}
+      STACK_NAME: juku-dev-weekly-interview-reminder
+      NAME_PREFIX: juku-dev
+
+    steps:
+      - name: Check settings
+        id: check
+        run: |
+          if [ -z "$CRON_SECRET" ]; then
+            echo "::warning::DEV_CRON_SECRET repository secret is not set; skipping the weekly reminder schedule."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          : "${API_BASE_URL:?Set DEV_API_BASE_URL repository variable}"
+          echo "skip=false" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout
+        if: steps.check.outputs.skip != 'true'
+        uses: actions/checkout@v4
+
+      - name: Configure AWS credentials
+        if: steps.check.outputs.skip != 'true'
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ env.AWS_ROLE_TO_ASSUME }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Deploy EventBridge schedule stack
+        if: steps.check.outputs.skip != 'true'
+        run: |
+          aws cloudformation deploy \
+            --stack-name "$STACK_NAME" \
+            --template-file infra/dev/weekly-interview-reminder.yml \
+            --capabilities CAPABILITY_IAM \
+            --no-fail-on-empty-changeset \
+            --parameter-overrides \
+              NamePrefix="$NAME_PREFIX" \
+              ApiBaseUrl="${API_BASE_URL%/}" \
+              CronSecret="$CRON_SECRET"
 
   deploy-admin:
     name: Deploy development admin to S3
     runs-on: ubuntu-latest
-    needs: verify
+    needs: [verify, deploy-api]
     env:
       AWS_ROLE_TO_ASSUME: ${{ secrets.DEV_AWS_ROLE_TO_ASSUME }}
       VITE_API_BASE_URL: ${{ vars.DEV_API_BASE_URL }}
@@ -192,11 +302,12 @@ jobs:
   deploy-public:
     name: Deploy development public site to S3
     runs-on: ubuntu-latest
-    needs: verify
+    needs: [verify, deploy-api]
     env:
       AWS_ROLE_TO_ASSUME: ${{ secrets.DEV_AWS_ROLE_TO_ASSUME }}
       NEXT_PUBLIC_API_BASE_URL: ${{ vars.DEV_API_BASE_URL }}
       NEXT_PUBLIC_PRIVACY_POLICY_URL: ${{ vars.DEV_NEXT_PUBLIC_PRIVACY_POLICY_URL }}
+      NEXT_PUBLIC_LINE_ADD_FRIEND_URL: ${{ vars.DEV_NEXT_PUBLIC_LINE_ADD_FRIEND_URL }}
 
     steps:
       - name: Checkout
@@ -226,6 +337,16 @@ jobs:
         run: |
           : "${PUBLIC_S3_BUCKET:?Set DEV_PUBLIC_S3_BUCKET repository variable}"
           aws s3 sync apps/public/out "s3://$PUBLIC_S3_BUCKET" --delete
+          if [ -f apps/public/.s3-html-keys ]; then
+            while IFS= read -r mapping; do
+              [ -z "$mapping" ] && continue
+              rel_html="${mapping%% *}"
+              rel_key="${mapping#* }"
+              aws s3 cp "apps/public/out/$rel_html" "s3://$PUBLIC_S3_BUCKET/$rel_key" \
+                --content-type "text/html; charset=utf-8" \
+                --cache-control "public, max-age=0, must-revalidate"
+            done < apps/public/.s3-html-keys
+          fi
           if [ -n "$PUBLIC_CLOUDFRONT_DISTRIBUTION_ID" ]; then
             aws cloudfront create-invalidation \
               --distribution-id "$PUBLIC_CLOUDFRONT_DISTRIBUTION_ID" \

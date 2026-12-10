@@ -4,6 +4,7 @@ import {
   Get,
   HttpCode,
   HttpStatus,
+  Patch,
   Post,
 } from '@nestjs/common';
 import {
@@ -16,6 +17,9 @@ import { AdminService } from './admin.service';
 import { AdminLoginDto } from './dto/admin-login.dto';
 import { AdminLoginResponseDto } from './dto/admin-login-response.dto';
 import { AdminProfileDto } from './dto/admin-profile.dto';
+import { AdminUserResponseDto } from './dto/admin-user-response.dto';
+import { CreateAdminUserDto } from './dto/create-admin-user.dto';
+import { UpdateAdminProfileDto } from './dto/update-admin-profile.dto';
 import { MfaDisableDto } from './dto/mfa-disable.dto';
 import { MfaEnableDto } from './dto/mfa-enable.dto';
 import { MfaSetupResponseDto } from './dto/mfa-setup-response.dto';
@@ -107,5 +111,54 @@ export class AdminController {
   @ApiResponse({ status: 401, description: '未認証' })
   me(@CurrentAdmin() admin: AuthenticatedAdmin): Promise<AdminProfileDto> {
     return this.adminService.getProfile(admin);
+  }
+
+  @Patch('me')
+  @HttpCode(HttpStatus.OK)
+  @ApiBearerAuth('bearer')
+  @ApiOperation({
+    summary: 'ログイン中の管理者プロフィール更新',
+    description:
+      '名前・メールアドレス・パスワードを更新する。変更には現在のパスワードが必要。',
+  })
+  @ApiResponse({ status: 200, type: AdminProfileDto })
+  @ApiResponse({
+    status: 400,
+    description: '現在のパスワードが不正、またはバリデーションエラー',
+  })
+  @ApiResponse({ status: 401, description: '未認証' })
+  @ApiResponse({ status: 409, description: 'メールアドレスが既に登録済み' })
+  updateProfile(
+    @CurrentAdmin() admin: AuthenticatedAdmin,
+    @Body() dto: UpdateAdminProfileDto,
+  ): Promise<AdminProfileDto> {
+    return this.adminService.updateProfile(admin.id, dto);
+  }
+
+  @Get('users')
+  @ApiBearerAuth('bearer')
+  @ApiOperation({
+    summary: '管理者ユーザー一覧',
+    description: '登録済みの管理者ユーザーを作成日時の新しい順で返す',
+  })
+  @ApiResponse({ status: 200, type: [AdminUserResponseDto] })
+  @ApiResponse({ status: 401, description: '未認証' })
+  findAllUsers(): Promise<AdminUserResponseDto[]> {
+    return this.adminService.findAllUsers();
+  }
+
+  @Post('users')
+  @ApiBearerAuth('bearer')
+  @ApiOperation({
+    summary: '管理者ユーザー追加',
+    description:
+      '新しい管理者ユーザーを作成する。作成直後は TOTP 未設定で、追加した本人がログイン後に有効化できる。',
+  })
+  @ApiResponse({ status: 201, type: AdminUserResponseDto })
+  @ApiResponse({ status: 400, description: 'バリデーションエラー' })
+  @ApiResponse({ status: 401, description: '未認証' })
+  @ApiResponse({ status: 409, description: 'メールアドレスが既に登録済み' })
+  createUser(@Body() dto: CreateAdminUserDto): Promise<AdminUserResponseDto> {
+    return this.adminService.createUser(dto);
   }
 }

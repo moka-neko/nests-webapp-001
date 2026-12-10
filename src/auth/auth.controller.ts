@@ -12,7 +12,15 @@ import { Public } from '../common/decorators/public.decorator';
 import { AuthService } from './auth.service';
 import { LineCallbackQueryDto } from './dto/line-callback-query.dto';
 import { LineCallbackResponseDto } from './dto/line-callback-response.dto';
+import { LineAddFriendResponseDto } from './dto/line-add-friend-response.dto';
 import { LineLoginQueryDto } from './dto/line-login-query.dto';
+
+/** 完了ページの returnUrl からエラーページ URL へ差し替える */
+export function toLineLinkErrorUrl(returnUrl: string): string {
+  return returnUrl
+    .replace(/\/complete\.html$/i, '/error.html')
+    .replace(/\/complete\/?$/i, '/error');
+}
 
 @ApiTags('auth')
 @Controller('api/v1/auth')
@@ -35,6 +43,20 @@ export class AuthController {
   @ApiResponse({ status: 400, description: 'リクエストパラメータが不正' })
   lineLogin(@Query() query: LineLoginQueryDto): { url: string } {
     return this.authService.getLineLoginUrl(query);
+  }
+
+  @Public()
+  @Get('line/add-friend')
+  @ApiOperation({
+    summary: '公式アカウント友だち追加 URL',
+    description:
+      'Messaging API の Bot 情報または環境変数から友だち追加 URL を返す。',
+  })
+  @ApiResponse({ status: 200, type: LineAddFriendResponseDto })
+  async officialAccountAddFriend(): Promise<LineAddFriendResponseDto> {
+    return {
+      addFriendUrl: await this.authService.getOfficialAccountAddFriendUrl(),
+    };
   }
 
   /**
@@ -61,7 +83,8 @@ export class AuthController {
     @Query() query: LineCallbackQueryDto,
     @Res() res: Response,
   ): Promise<void> {
-    const returnUrl = this.authService.parseReturnUrlFromState(query.state);
+    const { email, returnUrl, applicationId } =
+      this.authService.parseOAuthState(query.state);
 
     try {
       const result = await this.authService.handleLineCallback(query);
@@ -70,6 +93,12 @@ export class AuthController {
         const url = new URL(result.returnUrl);
         url.searchParams.set('message', result.message);
         url.searchParams.set('lineDisplayName', result.lineDisplayName);
+        if (result.friendFlag !== undefined) {
+          url.searchParams.set('friendFlag', String(result.friendFlag));
+        }
+        if (result.addFriendUrl) {
+          url.searchParams.set('addFriendUrl', result.addFriendUrl);
+        }
         res.redirect(url.toString());
         return;
       }
@@ -77,9 +106,8 @@ export class AuthController {
       res.json(result);
     } catch (error) {
       if (returnUrl) {
-        const url = new URL(returnUrl.replace(/\/complete$/, '/error'));
-        const status =
-          error instanceof HttpException ? error.getStatus() : 500;
+        const url = new URL(toLineLinkErrorUrl(returnUrl));
+        const status = error instanceof HttpException ? error.getStatus() : 500;
         url.searchParams.set('status', String(status));
         url.searchParams.set(
           'message',
@@ -87,6 +115,12 @@ export class AuthController {
             ? String(error.message)
             : '認証に失敗しました。もう一度お試しください',
         );
+        if (email) {
+          url.searchParams.set('email', email);
+        }
+        if (applicationId) {
+          url.searchParams.set('applicationId', applicationId);
+        }
         res.redirect(url.toString());
         return;
       }
